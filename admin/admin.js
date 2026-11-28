@@ -587,13 +587,23 @@ async function loadKeys() {
       };
     });
     el.insertAdjacentHTML('beforeend', `<div class="aCard"><div class="aHint" style="margin:0 0 12px;">Phone check: asks SignalWire directly about the account, the calling numbers and the last calls it handled.</div>
-      <button class="aBtn" id="phoneCheckBtn">Run phone check</button><pre id="phoneCheckOut" style="white-space:pre-wrap;font-size:12px;margin-top:12px;"></pre></div>`);
+      <button class="aBtn" id="phoneCheckBtn">Run phone check</button> <button class="aBtn ghost" id="phoneCheckCopy" style="display:none">Copy everything</button><pre id="phoneCheckOut" style="white-space:pre-wrap;font-size:12px;margin-top:12px;"></pre></div>`);
     $('phoneCheckBtn').onclick = async () => {
       const out = $('phoneCheckOut'); out.textContent = 'Checking…';
       try {
         const r = await api('phone-check');
         out.textContent = (r.problems?.length ? 'PROBLEMS\n- ' + r.problems.join('\n- ') + '\n\n' : 'No problems found in the setup.\n\n') + JSON.stringify({ ...r, problems: undefined }, null, 2);
+        $('phoneCheckCopy').style.display = '';
       } catch (err) { out.textContent = err.message; }
+    };
+    $('phoneCheckCopy').onclick = async () => {
+      const btn = $('phoneCheckCopy'); const text = $('phoneCheckOut').textContent;
+      try { await navigator.clipboard.writeText(text); btn.textContent = 'Copied'; }
+      catch (_) { // clipboard blocked: select it all so one long-press copies it
+        const range = document.createRange(); range.selectNodeContents($('phoneCheckOut'));
+        const sel = getSelection(); sel.removeAllRanges(); sel.addRange(range); btn.textContent = 'Selected: tap Copy';
+      }
+      setTimeout(() => { btn.textContent = 'Copy everything'; }, 2500);
     };
   } catch (err) { fail(el, err); }
 }
