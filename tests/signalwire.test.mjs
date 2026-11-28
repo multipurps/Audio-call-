@@ -35,7 +35,7 @@ test('signalwireDial posts the call with both callbacks carrying a per-call toke
   assert.equal(body.get('Url'), `https://app.test/api/calls-twiml?callId=call-9&t=${token}`);
   assert.equal(body.get('StatusCallback'), `https://app.test/api/calls-status?callId=call-9&t=${token}`);
   assert.equal(body.get('Record'), 'false');
-  assert.equal(body.get('Timeout'), '30');
+  assert.equal(body.get('Timeout'), '40');
   assert.equal(body.get('MachineDetection'), 'Enable');
   assert.equal(checkWebhookToken('call:call-9', token, ENV).ok, true);
   assert.equal(checkWebhookToken('call:call-9', 'nope', ENV).ok, false);
@@ -112,4 +112,11 @@ test('streamUrl turns an https relay address into the wss address the carrier ne
   assert.equal(streamUrl('http://relay.local:8080/s'), 'ws://relay.local:8080/s');
   assert.equal(streamUrl('wss://relay.example/stream'), 'wss://relay.example/stream');
   assert.equal(streamUrl(undefined), '');
+});
+
+test('SignalWire ring time is counted after carrier set-up, not from dialing', async () => {
+  let sent = null;
+  const fetchImpl = async (url, init) => { sent = new URLSearchParams(String(init.body)); return { ok: true, status: 201, json: async () => ({ sid: 'x', status: 'queued' }) }; };
+  await signalwireDial({ to: '+1', from: '+2', callId: 'c', appUrl: 'https://a.b', ringSeconds: 15 }, { SIGNALWIRE_SPACE: 's.signalwire.com', SIGNALWIRE_PROJECT_ID: 'p', SIGNALWIRE_API_TOKEN: 't' }, fetchImpl);
+  assert.equal(sent.get('Timeout'), '25');
 });
