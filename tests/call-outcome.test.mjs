@@ -7,7 +7,7 @@ const d = (o) => describeCallEnd({ name: 'Sam', ...o });
 test('busy vs declined vs rang out are told apart', () => {
   assert.match(d({ twilioStatus: 'busy', sipResponseCode: 486 }).summary, /line was busy/);
   assert.match(d({ twilioStatus: 'busy', sipResponseCode: 603 }).summary, /declined/);
-  assert.match(d({ twilioStatus: 'no-answer' }).summary, /rang but nobody picked up/);
+  assert.match(d({ twilioStatus: 'no-answer' }).summary, /didn't answer, so no call was connected/);
 });
 
 test('voicemail is named and says the call was ended', () => {

@@ -38,3 +38,22 @@ test('phone check says so when SignalWire is not configured', async () => {
   const r = await phoneCheck({ env: {}, appLines: [] });
   assert.equal(r.configured, false);
 });
+
+test('phone check does not cry wolf when SignalWire has completed calls from the number', async () => {
+  const r = await phoneCheck({ env, appLines: ['+15305740633'], fetchImpl: fakeFetch({
+    '/Calls.json': { calls: [{ sid: 'CA9', to: '+1804', from: '+15305740633', status: 'completed', duration: '11', answered_by: 'machine_start' }] },
+  }) });
+  assert.deepEqual(r.problems, []);
+  assert.equal(r.recentCalls[0].answeredBy, 'machine_start');
+});
+
+test('phone check pulls SignalWire\'s own log for calls that did not complete', async () => {
+  const r = await phoneCheck({ env, appLines: [], fetchImpl: async (url) => {
+    const body = url.includes('/Calls.json') ? { calls: [{ sid: 'CA7', status: 'no-answer', from: '+1', to: '+2' }] }
+      : url.includes('/api/voice/logs/CA7/events') ? { events: ['x'] } : url.includes('/api/voice/logs/CA7') ? { id: 'CA7', hangup: 'y' } : {};
+    return { ok: true, status: 200, text: async () => JSON.stringify(body) };
+  } });
+  assert.equal(r.callDetail[0].sid, 'CA7');
+  assert.match(r.callDetail[0].voiceLog, /hangup/);
+  assert.match(r.callDetail[0].voiceEvents, /events/);
+});
