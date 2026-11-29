@@ -2365,7 +2365,8 @@ let liveOwned = null; // camera+mic stream Live Swap asked for itself: released 
 const releaseLiveOwned = () => { if (liveOwned) { try { liveOwned.getTracks().forEach((t) => t.stop()); } catch (_) {} liveOwned = null; } };
 // Camera and microphone are asked for BEFORE any call screen opens, so the permission prompt never
 // appears on top of a half-open call. Null when the person says no.
-const LIVE_CAM = { facingMode: 'user', width: { ideal: 1024 }, height: { ideal: 1920 }, frameRate: { ideal: 15, max: 15 } };
+// 3:4 portrait is the phone camera's full field of view. Asking for a tall 9:16 picture makes the phone crop the middle (a zoomed-in head).
+const LIVE_CAM = { facingMode: 'user', width: { ideal: 960 }, height: { ideal: 1280 }, aspectRatio: { ideal: 0.75 }, frameRate: { ideal: 15, max: 15 } };
 async function askLivePermissions() {
   try { return await navigator.mediaDevices.getUserMedia({ video: LIVE_CAM, audio: true }); } catch (_) { return null; }
 }
@@ -2405,6 +2406,7 @@ async function openLiveSwap({ contactName = '', stream = null, owned = null, mod
   $('vcName').textContent = party.name;
   $('vcAvatar').textContent = party.initials;
   setVcLayout('pip'); setVcMuted(false); resetVcSelfBox();
+  $('vcMain').style.objectFit = 'contain'; // show the whole output, not a cropped middle
   vcShowStage();
   $('videoCallScreen').classList.remove('hidden');
   setVcStatus('Starting…');
@@ -2525,6 +2527,7 @@ function stopLiveSwap() {
 }
 function closeVideoCall() {
   endPlayground();
+  if ($('vcMain')) $('vcMain').style.objectFit = '';
   if (flyCall) {
     const f = flyCall; flyCall = null;
     clearTimeout(f.greetTimer);
