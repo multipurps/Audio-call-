@@ -1601,3 +1601,7 @@ body::before{content:""; position:absolute; top:0; left:0; right:0; height:var(-
 .pgSay.hidden{display:none;}
 .pgSay input{flex:1; height:42px; border-radius:21px; border:1px solid rgba(255,255,255,.3); background:rgba(0,0,0,.55); color:#fff; padding:0 14px; font:inherit;}
 .pgSay button{height:42px; padding:0 18px; border-radius:21px; border:0; background:#fff; color:#000; font-weight:700;}
+
+/* Faces of the user's own pictures are blurred wherever they are only shown as thumbnails (home cards, picture tiles,
+   avatar settings). The scale hides the soft edge the blur leaves. The call screens are not touched. */
+#videoCardBg, .picImg, .avatarSlotPic img{filter:blur(18px); transform:scale(1.15);}

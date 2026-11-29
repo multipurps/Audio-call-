@@ -46,3 +46,9 @@ test('manifest carries what PWABuilder asks for, and the service worker register
   const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
   assert.match(html, /serviceWorker\.register\('\/sw\.js'/);
 });
+
+test('the face in the home video card and picture tiles is blurred', async () => {
+  const { readFileSync } = await import('node:fs');
+  const css = readFileSync(new URL('../styles.css', import.meta.url), 'utf8');
+  assert.match(css, /#videoCardBg,\s*\.picImg[^{]*\{[^}]*filter:\s*blur\(/);
+});
