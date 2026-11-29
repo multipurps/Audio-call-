@@ -2365,8 +2365,8 @@ let liveOwned = null; // camera+mic stream Live Swap asked for itself: released 
 const releaseLiveOwned = () => { if (liveOwned) { try { liveOwned.getTracks().forEach((t) => t.stop()); } catch (_) {} liveOwned = null; } };
 // Camera and microphone are asked for BEFORE any call screen opens, so the permission prompt never
 // appears on top of a half-open call. Null when the person says no.
-// Same camera settings as the live-call app.
-const LIVE_CAM = { facingMode: 'user', width: { ideal: 1024 }, height: { ideal: 1920 }, frameRate: { ideal: 15, max: 15 } };
+// 3:4 portrait is the phone camera's full field of view. Asking for a tall 9:16 picture makes the phone crop the middle (a zoomed-in head).
+const LIVE_CAM = { facingMode: 'user', width: { ideal: 960 }, height: { ideal: 1280 }, aspectRatio: { ideal: 0.75 }, frameRate: { ideal: 15, max: 15 } };
 async function askLivePermissions() {
   try { return await navigator.mediaDevices.getUserMedia({ video: LIVE_CAM, audio: true }); } catch (_) { return null; }
 }
@@ -2463,10 +2463,16 @@ async function openLiveSwap({ contactName = '', stream = null, owned = null, mod
     const drawFlipped = () => {
       const vw = camVid.videoWidth, vh = camVid.videoHeight;
       if (!vw || !vh) return;
-      const scale = Math.max(canvas.width / vw, canvas.height / vh);
-      const sw = canvas.width / scale, sh = canvas.height / scale;
+      // The WHOLE camera picture goes to the model (fit, not cropped to fill), so the person is not blown up 1.5x.
+      // The empty bands above and below are filled with a blurred copy of the same picture.
+      const fit = Math.min(canvas.width / vw, canvas.height / vh);
+      const dw = vw * fit, dh = vh * fit;
+      const cover = Math.max(canvas.width / vw, canvas.height / vh);
       cctx.save(); cctx.translate(canvas.width, 0); cctx.scale(-1, 1);
-      cctx.drawImage(camVid, (vw - sw) / 2, (vh - sh) / 2, sw, sh, 0, 0, canvas.width, canvas.height);
+      cctx.filter = 'blur(40px)';
+      cctx.drawImage(camVid, (canvas.width - vw * cover) / 2, (canvas.height - vh * cover) / 2, vw * cover, vh * cover);
+      cctx.filter = 'none';
+      cctx.drawImage(camVid, (canvas.width - dw) / 2, (canvas.height - dh) / 2, dw, dh);
       cctx.restore();
     };
     drawFlipped();
@@ -2482,13 +2488,14 @@ async function openLiveSwap({ contactName = '', stream = null, owned = null, mod
     const remote = await realtime.startGeneration({
       localStream,
       context: new X.RealtimeContext({
-        prompt: 'Substitute the character in the video with the person in the reference image.',
+        prompt: 'Substitute the person in the video with the person in the reference image. Keep the video exactly as it is: the same background, the same room, the same framing, camera distance and body size. Do not zoom in or crop. Do not bring the reference image background into the video.',
         referencePath: ref,
       }),
     });
     const remoteTrack = remote.videoTrack && remote.videoTrack.mediaStreamTrack;
     if (!remoteTrack) throw new Error('Xmax returned no video');
     $('vcMain').srcObject = new MediaStream([remoteTrack]);
+    $('vcMain').style.objectFit = 'contain'; // the whole swapped picture, not a cropped (zoomed) slice of it
     $('vcMain').play?.().catch(() => {});
     setVcStatus('Connected', true);
   } catch (e) {

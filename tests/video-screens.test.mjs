@@ -24,15 +24,15 @@ test('Live Swap uses the models Xmax keys support (X2.1, then X2.0), never the X
   assert.match(app, /xmaxNoModel\(e\) && tryNextModel\(\)/);
 });
 
-test('Live Swap loads the SDK that knows X2.1 and asks it for the video size', () => {
-  assert.match(app, /@xmaxai\/web-sdk@1\.1\.5/);
-  assert.doesNotMatch(app, /x2_1_1_preview/);
-  assert.match(app, /resolveModelInputSize/);
+test('Live Swap uses the live-call model and SDK that connect for this account', () => {
+  assert.match(app, /@xmaxai\/web-sdk@1\.0\.10/);
+  assert.match(app, /XMAX_MODELS = \['x2_1_1_preview_us'\]/);
 });
 
-test('Live Swap sizes the model input from the camera\'s own shape so it is not zoomed', () => {
-  assert.match(app, /resolveModelInputSize\(\{ width: camW, height: camH \}\)/);
-  assert.doesNotMatch(app, /canvas\.width = 1024/);
+test('Live Swap is not zoomed: full-FOV 3:4 camera, whole picture fitted into the model canvas, framing kept by the prompt', () => {
+  assert.match(app, /aspectRatio: \{ ideal: 0\.75 \}/);
+  assert.match(app, /Math\.min\(canvas\.width \/ vw, canvas\.height \/ vh\)/);
+  assert.match(app, /Do not zoom in or crop/);
 });
 
 test('the Live Swap result is shown whole (contain), and the avatar view goes back to cover afterwards', () => {
