@@ -1605,3 +1605,12 @@ body::before{content:""; position:absolute; top:0; left:0; right:0; height:var(-
 /* Faces of the user's own pictures are blurred wherever they are only shown as thumbnails (home cards, picture tiles,
    avatar settings). The scale hides the soft edge the blur leaves. The call screens are not touched. */
 #videoCardBg, .picImg, .avatarSlotPic img{filter:blur(18px); transform:scale(1.15);}
+/* Login / setup screens: no whitish haze over the wallpaper in the light themes. A plain dark scrim keeps the text readable. */
+[data-theme="cream"] #authScreen .authBgOverlay, [data-theme="white"] #authScreen .authBgOverlay{background:linear-gradient(180deg, rgba(0,0,0,0.12) 0%, rgba(0,0,0,0.28) 60%, rgba(0,0,0,0.5) 100%);}
+[data-theme="cream"] #authScreen .authTitle, [data-theme="white"] #authScreen .authTitle,
+[data-theme="cream"] #authScreen .authSub, [data-theme="white"] #authScreen .authSub,
+[data-theme="cream"] #authScreen .authDivider, [data-theme="white"] #authScreen .authDivider,
+[data-theme="cream"] #authScreen .authToggle, [data-theme="white"] #authScreen .authToggle,
+[data-theme="cream"] #authScreen .authToggle b, [data-theme="white"] #authScreen .authToggle b,
+[data-theme="cream"] #authScreen .authHint, [data-theme="white"] #authScreen .authHint,
+[data-theme="cream"] #authScreen .field > label, [data-theme="white"] #authScreen .field > label{color:#fff; text-shadow:0 1px 8px rgba(0,0,0,.45);}
