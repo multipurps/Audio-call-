@@ -29,3 +29,13 @@ test('Live Swap loads the SDK that knows X2.1 and asks it for the video size', (
   assert.doesNotMatch(app, /x2_1_1_preview/);
   assert.match(app, /resolveModelInputSize/);
 });
+
+test('Live Swap sizes the model input from the camera\'s own shape so it is not zoomed', () => {
+  assert.match(app, /resolveModelInputSize\(\{ width: camW, height: camH \}\)/);
+  assert.doesNotMatch(app, /canvas\.width = 1024/);
+});
+
+test('the Live Swap result is shown whole (contain), and the avatar view goes back to cover afterwards', () => {
+  assert.match(app, /\$\('vcMain'\)\.style\.objectFit = 'contain'/);
+  assert.match(app, /vm\.style\.objectFit = ''/);
+});

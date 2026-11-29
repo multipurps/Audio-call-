@@ -2435,9 +2435,7 @@ async function openLiveSwap({ contactName = '', stream = null, owned = null, mod
     const client = new X.XmaxClient(new X.XmaxConfiguration({ apiKey: tk.temporaryApiKey, environment: X.XmaxEnvironment.global }));
     const model = X.RealtimeModel[XMAX_MODELS[modelIdx]];
     const realtime = client.createRealtimeManager(new X.RealtimeConfiguration({ model }));
-    // The video size the model accepts, resolved by the SDK itself instead of a hard-coded one.
-    let size = { width: 720, height: 1280 };
-    try { size = client.createMediaService(model).resolveModelInputSize(size); } catch (e) { console.warn('[live-swap] size', e && e.message); }
+    const media = client.createMediaService(model);
     vcXmax = { realtime, tk: tk.temporaryApiKey, timer: null, cam: null, camVid: null, canvasTrack: null };
     // Xmax does not throw when generation fails after it starts. It reports it here, with the real reason.
     const thisRealtime = realtime;
@@ -2457,6 +2455,13 @@ async function openLiveSwap({ contactName = '', stream = null, owned = null, mod
     camVid.muted = true; camVid.playsInline = true; camVid.srcObject = cam;
     await camVid.play().catch(() => {});
     vcXmax.camVid = camVid;
+    // The model's video size is worked out from the camera's own shape, so the picture is not cropped (a fixed 9:16 canvas
+    // cut the sides off a 3:4 camera and looked zoomed in). The SDK picks the nearest size the model accepts.
+    for (let i = 0; i < 20 && !camVid.videoWidth; i++) await new Promise((r) => setTimeout(r, 100));
+    const camW = camVid.videoWidth || 720, camH = camVid.videoHeight || 1280;
+    let size = { width: camW, height: camH };
+    try { size = media.resolveModelInputSize({ width: camW, height: camH }); } catch (e) { console.warn('[live-swap] size', e && e.message); size = { width: 720, height: 1280 }; }
+    console.info('[live-swap] camera', camW, camH, '-> model', size.width, size.height);
     const canvas = document.createElement('canvas');
     canvas.width = size.width; canvas.height = size.height;
     const cctx = canvas.getContext('2d');
@@ -2489,6 +2494,7 @@ async function openLiveSwap({ contactName = '', stream = null, owned = null, mod
     const remoteTrack = remote.videoTrack && remote.videoTrack.mediaStreamTrack;
     if (!remoteTrack) throw new Error('Xmax returned no video');
     $('vcMain').srcObject = new MediaStream([remoteTrack]);
+    $('vcMain').style.objectFit = 'contain'; // the whole swapped picture, not a cropped (zoomed) slice of it
     $('vcMain').play?.().catch(() => {});
     setVcStatus('Connected', true);
   } catch (e) {
@@ -2505,6 +2511,7 @@ function stopLiveSwap() {
   liveAttempt++; // anything still starting must stay silent now
   if (!vcXmax) { releaseLiveOwned(); return; }
   const x = vcXmax; vcXmax = null;
+  const vm = $('vcMain'); if (vm) vm.style.objectFit = '';
   releaseLiveOwned();
   if (x.timer) clearInterval(x.timer);
   try { x.realtime && x.realtime.close(); } catch (_) {}

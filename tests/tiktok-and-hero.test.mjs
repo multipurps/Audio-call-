@@ -20,9 +20,9 @@ test('the profile page has one social link, TikTok, and no other social links', 
     assert.ok(!profile.toLowerCase().includes(gone), `profile still mentions ${gone}`);
   }
   assert.equal((profile.match(/class="profileCard/g) || []).length, 1, 'one card in Community');
-  // sign-in with Google / Apple is not a social link and stays
+  // sign-in with Google is not a social link and stays (Apple sign-in was removed on purpose on Nov 27)
   assert.match(html, /id="loginGoogle"/);
-  assert.match(html, /id="signupApple"/);
+  assert.doesNotMatch(html, /id="signupApple"/);
 });
 
 test('the TikTok row opens an in-app page with the account link and the embed', () => {
