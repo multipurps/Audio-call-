@@ -2397,86 +2397,6 @@ function xmaxDetail(e) {
 const XMAX_MODELS = ['x2_1', 'x2_0'];
 // Xmax api code 46008 is "no model available under the current model type" (the Chinese text it sends back).
 const xmaxNoModel = (e) => Boolean(e && (e.apiCode === 46008 || /\b46008\b/.test(String(e.message || ''))));
-// ---- Live Swap engine 1: Decart Lucy 2.5 through Fal (settings ported from the live-call app: landscape camera
-// 1088x624 @30, the picture auto-described into the prompt, prompt expansion off). Xmax stays as the fallback.
-let vcLucy = null; // { conn, pc, cam }
-function stopLucy() {
-  const l = vcLucy; vcLucy = null; if (!l) return;
-  try { l.pc && l.pc.close(); } catch (_) {}
-  try { l.conn && (l.conn.close ? l.conn.close() : l.conn.send({ close: true })); } catch (_) {}
-  try { l.cam && l.cam.getTracks().forEach((t) => t.stop()); } catch (_) {}
-}
-async function lucyCall(body) {
-  const r = await authedFetch('/api/assistant?action=lucy', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-  const d = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(d.error || `Lucy ${r.status}`);
-  return d;
-}
-async function lucyDescription(ref) {
-  const key = 'lucyDesc:' + ref;
-  try { const c = localStorage.getItem(key); if (c) return c; } catch (_) {}
-  try {
-    const d = (await lucyCall({ op: 'describe', imageUrl: ref })).description || '';
-    if (d) { try { localStorage.setItem(key, d); } catch (_) {} }
-    return d;
-  } catch (_) { return ''; }
-}
-// Resolves with the remote MediaStream once Lucy's video arrives. Rejects (so Xmax can take over) on error or 25 s.
-async function startLucy(ref, isCurrent) {
-  const [desc, tk] = await Promise.all([lucyDescription(ref), lucyCall({ op: 'token' })]);
-  if (!isCurrent()) throw new Error('replaced');
-  const cam = await navigator.mediaDevices.getUserMedia({
-    video: { facingMode: 'user', width: { ideal: 1088 }, height: { ideal: 624 }, frameRate: { ideal: 30, max: 30 } },
-  });
-  vcLucy = { conn: null, pc: null, cam };
-  const { fal } = await import('https://esm.sh/@fal-ai/client@1.9.0');
-  return await new Promise((resolve, reject) => {
-    let done = false;
-    const finish = (err, stream) => { if (done) return; done = true; clearTimeout(timer); err ? reject(err) : resolve(stream); };
-    const timer = setTimeout(() => finish(new Error('Lucy timed out')), 25000);
-    const onResult = async (result) => {
-      try {
-        switch (result && result.type) {
-          case 'iceservers': case 'iceServers': {
-            const servers = (result.iceservers || result.iceServers || result.ice_servers || []).map((x) => ({ urls: x.urls, username: x.username, credential: x.credential }));
-            const pc = new RTCPeerConnection({ iceServers: servers });
-            vcLucy.pc = pc;
-            cam.getVideoTracks().forEach((t) => pc.addTrack(t, cam));
-            pc.ontrack = (e) => finish(null, e.streams[0] || new MediaStream([e.track]));
-            pc.onconnectionstatechange = () => { if (['failed', 'disconnected'].includes(pc.connectionState)) finish(new Error('Lucy connection lost')); };
-            pc.onicecandidate = (e) => { if (e.candidate) vcLucy?.conn?.send({ type: 'icecandidate', candidate: { candidate: e.candidate.candidate, sdpMid: e.candidate.sdpMid, sdpMLineIndex: e.candidate.sdpMLineIndex } }); };
-            const offer = await pc.createOffer(); await pc.setLocalDescription(offer);
-            vcLucy.conn.send({ type: 'offer', sdp: offer.sdp });
-            break;
-          }
-          case 'answer': if (vcLucy?.pc) await vcLucy.pc.setRemoteDescription({ type: 'answer', sdp: result.sdp }); break;
-          case 'icecandidate': if (vcLucy?.pc) await vcLucy.pc.addIceCandidate(new RTCIceCandidate(result.candidate)); break;
-          case 'ice-restart':
-            if (result.turn_config && vcLucy?.pc) {
-              vcLucy.pc.setConfiguration({ iceServers: [{ urls: 'stun:stun.l.google.com:19302' }, { urls: result.turn_config.server_url, username: result.turn_config.username, credential: result.turn_config.credential }] });
-              const offer = await vcLucy.pc.createOffer({ iceRestart: true }); await vcLucy.pc.setLocalDescription(offer);
-              vcLucy.conn.send({ type: 'offer', sdp: offer.sdp });
-            }
-            break;
-          case 'error': finish(new Error((result.error && result.error.message) || String(result.error || 'Lucy error'))); break;
-          default: break;
-        }
-      } catch (e) { finish(e); }
-    };
-    try {
-      vcLucy.conn = fal.realtime.connect('decart/lucy-2-5/realtime', {
-        connectionKey: `lf-${Date.now()}`, throttleInterval: 0, tokenExpirationSeconds: 120,
-        tokenProvider: async () => (await lucyCall({ op: 'token' })).token,
-        onResult, onError: (err) => finish(new Error((err && err.message) || 'Lucy error')),
-      });
-      vcLucy.conn.send({
-        prompt: (desc ? `Substitute the character in the video with ${desc}.` : 'Substitute the character in the video with the person in the reference image.') + ' Keep the original background and framing.',
-        reference_image_url: ref,
-        enable_prompt_expansion: false, // keep it literal so the reference is not diluted by invented detail
-      });
-    } catch (e) { finish(e); }
-  });
-}
 async function openLiveSwap({ contactName = '', stream = null, owned = null, modelIdx = 0 } = {}) {
   const granted = stream || await askLivePermissions();
   if (!granted) return showNotice({ kind: 'error', title: 'Live video', message: LIVE_PERMISSION_MSG });
@@ -2506,25 +2426,6 @@ async function openLiveSwap({ contactName = '', stream = null, owned = null, mod
     const { data: prof } = await supabase.from('profiles').select('live_swap_url').eq('user_id', currentUser.id).maybeSingle();
     const ref = prof?.live_swap_url;
     if (!ref) return fail('Live Swap', 'Add your Live Swap picture first (Profile > Avatar).');
-    // Engine 1: Lucy 2.5. If it cannot start, fall straight through to Xmax.
-    if (modelIdx === 0) {
-      stage = 'lucy';
-      try {
-        setVcStatus('Connecting…');
-        const lucyStream = await startLucy(ref, () => attempt === liveAttempt);
-        if (attempt !== liveAttempt) { stopLucy(); return; }
-        $('vcMain').srcObject = lucyStream;
-        $('vcMain').style.objectFit = 'contain';
-        $('vcMain').play?.().catch(() => {});
-        setVcStatus('Connected', true);
-        return;
-      } catch (e) {
-        console.warn('[live-swap] Lucy failed, trying Xmax:', e && e.message);
-        stopLucy();
-        if (attempt !== liveAttempt) return;
-        setVcStatus('Starting…');
-      }
-    }
     stage = 'token';
     const tr = await authedFetch('/api/assistant?action=xmax-token', {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ op: 'mint' }),
@@ -2610,7 +2511,6 @@ async function openLiveSwap({ contactName = '', stream = null, owned = null, mod
 // Stops Live Swap: closes Xmax, revokes its temporary key, and stops the camera.
 function stopLiveSwap() {
   liveAttempt++; // anything still starting must stay silent now
-  stopLucy();
   if (!vcXmax) { releaseLiveOwned(); return; }
   const x = vcXmax; vcXmax = null;
   const vm = $('vcMain'); if (vm) vm.style.objectFit = '';
