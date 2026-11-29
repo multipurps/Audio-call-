@@ -2394,7 +2394,7 @@ function xmaxDetail(e) {
 }
 // Xmax told us (Nov 29): API keys work with X2.1 and X2.0 only. The X2.1.1 preview we used before is not available to keys,
 // which is exactly the "no available model" error 46008. X2.0 is the fallback if X2.1 has none for this account.
-const XMAX_MODELS = ['x2_1_1_preview_us']; // the model the live-call app uses
+const XMAX_MODELS = ['x2_1', 'x2_0'];
 // Xmax api code 46008 is "no model available under the current model type" (the Chinese text it sends back).
 const xmaxNoModel = (e) => Boolean(e && (e.apiCode === 46008 || /\b46008\b/.test(String(e.message || ''))));
 async function openLiveSwap({ contactName = '', stream = null, owned = null, modelIdx = 0 } = {}) {
@@ -2432,7 +2432,7 @@ async function openLiveSwap({ contactName = '', stream = null, owned = null, mod
     const tk = await tr.json().catch(() => ({}));
     if (!tr.ok || !tk.temporaryApiKey) return fail('Live Swap', tk.error || 'Xmax could not start.');
     stage = 'sdk';
-    const X = await import('https://esm.sh/@xmaxai/web-sdk@1.0.10');
+    const X = await import('https://esm.sh/@xmaxai/web-sdk@1.1.5');
     const client = new X.XmaxClient(new X.XmaxConfiguration({ apiKey: tk.temporaryApiKey, environment: X.XmaxEnvironment.global }));
     const model = X.RealtimeModel[XMAX_MODELS[modelIdx]];
     const realtime = client.createRealtimeManager(new X.RealtimeConfiguration({ model }));
