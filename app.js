@@ -7174,7 +7174,13 @@ async function startPlayground(kind, brief = '') {
     const t = await pgCall({ op: 'tick', id: pgId });
     if (t.ok && t.remaining !== null && t.remaining <= 0) { closeVideoCall(); showNotice({ kind: 'error', title: 'Playground', message: 'You are out of credits. Add credits to keep going.' }); }
   }, 30000);
-  if (kind === 'swap') { await openLiveSwap({ contactName: 'Playground' }); if ($('videoCallScreen').classList.contains('hidden')) endPlayground(); return; }
+  // Billing starts only once it is really connected; a start that fails costs nothing.
+  const markConnected = async () => {
+    if ($('videoCallScreen').classList.contains('hidden')) { endPlayground(); return false; }
+    if (pgId) await pgCall({ op: 'connected', id: pgId }); loadBalance();
+    return true;
+  };
+  if (kind === 'swap') { await openLiveSwap({ contactName: 'Playground' }); await markConnected(); return; }
   try { pgMic = await navigator.mediaDevices.getUserMedia({ audio: true }); }
   catch (_) { closeVideoCall(); endPlayground(); return showNotice({ kind: 'error', title: 'Playground', message: 'Allow the microphone for this app, then try again.' }); }
   const say = brief.trim();
@@ -7182,7 +7188,7 @@ async function startPlayground(kind, brief = '') {
     contactName: 'My avatar', calleeInput: pgMic, playground: true,
     brief: 'This is a practice chat with the user themselves, not a real call. Chat naturally and answer what they ask.' + (say ? ` The user told you what to say or do: ${say}` : ''),
   });
-  if ($('videoCallScreen').classList.contains('hidden')) { endPlayground(); return; }
+  if (!(await markConnected())) return;
   $('pgSayBar')?.classList.remove('hidden');
 }
 $('pgAvatarBtn')?.addEventListener('click', () => { $('pgBrief').value = ''; openSheet('sheet-playground'); });

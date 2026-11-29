@@ -30,7 +30,7 @@ test('playground start charges the first minute as video and refuses under 2 cre
   await playgroundRoute({ method: 'POST', body: { op: 'start', kind: 'avatar' } }, r, a.supabase, 'u1');
   assert.equal(r.code, 200);
   assert.equal(a.calls.inserts[0].is_video, true);
-  assert.equal(a.calls.inserts[0].duration_seconds, 1);
+  assert.equal(a.calls.inserts[0].duration_seconds, 0); // nothing charged until it connects
   const b = fake({ remaining: 1 }); const r2 = mkRes();
   await playgroundRoute({ method: 'POST', body: { op: 'start' } }, r2, b.supabase, 'u1');
   assert.equal(r2.code, 402);
@@ -39,7 +39,7 @@ test('playground start charges the first minute as video and refuses under 2 cre
 
 test('playground tick bills elapsed server time', async () => {
   const created = new Date(Date.now() - 95_000).toISOString();
-  const a = fake({ remaining: 10, row: { id: 'x', created_at: created, status: 'in_progress' } }); const r = mkRes();
+  const a = fake({ remaining: 10, row: { id: 'x', created_at: created, answered_at: created, status: 'in_progress' } }); const r = mkRes();
   await playgroundRoute({ method: 'POST', body: { op: 'tick', id: '11111111-1111-1111-1111-111111111111' } }, r, a.supabase, 'u1');
   assert.equal(r.code, 200);
   assert.ok(a.calls.updates[0].duration_seconds >= 95 && a.calls.updates[0].duration_seconds <= 97);
