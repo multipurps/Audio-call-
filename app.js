@@ -2489,7 +2489,7 @@ async function openLiveSwap({ contactName = '', stream = null, owned = null, mod
     const remote = await realtime.startGeneration({
       localStream,
       context: new X.RealtimeContext({
-        prompt: 'Substitute the character in the video with the person in the reference image.',
+        prompt: 'Substitute the person in the video with the person in the reference image. Keep the video exactly as it is: the same background, the same room, the same framing, camera distance and body size. Do not zoom in or crop. Do not bring the reference image background into the video.',
         referencePath: ref,
       }),
     });
