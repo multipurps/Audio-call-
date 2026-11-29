@@ -2365,8 +2365,8 @@ let liveOwned = null; // camera+mic stream Live Swap asked for itself: released 
 const releaseLiveOwned = () => { if (liveOwned) { try { liveOwned.getTracks().forEach((t) => t.stop()); } catch (_) {} liveOwned = null; } };
 // Camera and microphone are asked for BEFORE any call screen opens, so the permission prompt never
 // appears on top of a half-open call. Null when the person says no.
-// 3:4 portrait is the phone camera's full field of view. Asking for a tall 9:16 picture makes the phone crop the middle (a zoomed-in head).
-const LIVE_CAM = { facingMode: 'user', width: { ideal: 960 }, height: { ideal: 1280 }, aspectRatio: { ideal: 0.75 }, frameRate: { ideal: 15, max: 15 } };
+// Same camera settings as the live-call app.
+const LIVE_CAM = { facingMode: 'user', width: { ideal: 1024 }, height: { ideal: 1920 }, frameRate: { ideal: 15, max: 15 } };
 async function askLivePermissions() {
   try { return await navigator.mediaDevices.getUserMedia({ video: LIVE_CAM, audio: true }); } catch (_) { return null; }
 }
@@ -2394,7 +2394,7 @@ function xmaxDetail(e) {
 }
 // Xmax told us (Nov 29): API keys work with X2.1 and X2.0 only. The X2.1.1 preview we used before is not available to keys,
 // which is exactly the "no available model" error 46008. X2.0 is the fallback if X2.1 has none for this account.
-const XMAX_MODELS = ['x2_1', 'x2_0'];
+const XMAX_MODELS = ['x2_1_1_preview_us']; // the model the live-call app uses
 // Xmax api code 46008 is "no model available under the current model type" (the Chinese text it sends back).
 const xmaxNoModel = (e) => Boolean(e && (e.apiCode === 46008 || /\b46008\b/.test(String(e.message || ''))));
 async function openLiveSwap({ contactName = '', stream = null, owned = null, modelIdx = 0 } = {}) {
@@ -2406,7 +2406,6 @@ async function openLiveSwap({ contactName = '', stream = null, owned = null, mod
   $('vcName').textContent = party.name;
   $('vcAvatar').textContent = party.initials;
   setVcLayout('pip'); setVcMuted(false); resetVcSelfBox();
-  $('vcMain').style.objectFit = 'contain'; // show the whole output, not a cropped middle
   vcShowStage();
   $('videoCallScreen').classList.remove('hidden');
   setVcStatus('Starting…');
@@ -2433,11 +2432,10 @@ async function openLiveSwap({ contactName = '', stream = null, owned = null, mod
     const tk = await tr.json().catch(() => ({}));
     if (!tr.ok || !tk.temporaryApiKey) return fail('Live Swap', tk.error || 'Xmax could not start.');
     stage = 'sdk';
-    const X = await import('https://esm.sh/@xmaxai/web-sdk@1.1.5');
+    const X = await import('https://esm.sh/@xmaxai/web-sdk@1.0.10');
     const client = new X.XmaxClient(new X.XmaxConfiguration({ apiKey: tk.temporaryApiKey, environment: X.XmaxEnvironment.global }));
     const model = X.RealtimeModel[XMAX_MODELS[modelIdx]];
     const realtime = client.createRealtimeManager(new X.RealtimeConfiguration({ model }));
-    const media = client.createMediaService(model);
     vcXmax = { realtime, tk: tk.temporaryApiKey, timer: null, cam: null, camVid: null, canvasTrack: null };
     // Xmax does not throw when generation fails after it starts. It reports it here, with the real reason.
     const thisRealtime = realtime;
@@ -2457,13 +2455,8 @@ async function openLiveSwap({ contactName = '', stream = null, owned = null, mod
     camVid.muted = true; camVid.playsInline = true; camVid.srcObject = cam;
     await camVid.play().catch(() => {});
     vcXmax.camVid = camVid;
-    // The model's video size is worked out from the camera's own shape, so the picture is not cropped (a fixed 9:16 canvas
-    // cut the sides off a 3:4 camera and looked zoomed in). The SDK picks the nearest size the model accepts.
-    for (let i = 0; i < 20 && !camVid.videoWidth; i++) await new Promise((r) => setTimeout(r, 100));
-    const camW = camVid.videoWidth || 720, camH = camVid.videoHeight || 1280;
-    let size = { width: camW, height: camH };
-    try { size = media.resolveModelInputSize({ width: camW, height: camH }); } catch (e) { console.warn('[live-swap] size', e && e.message); size = { width: 720, height: 1280 }; }
-    console.info('[live-swap] camera', camW, camH, '-> model', size.width, size.height);
+    // Fixed 1024x1920 canvas, exactly as in the live-call app.
+    const size = { width: 1024, height: 1920 };
     const canvas = document.createElement('canvas');
     canvas.width = size.width; canvas.height = size.height;
     const cctx = canvas.getContext('2d');
@@ -2489,14 +2482,13 @@ async function openLiveSwap({ contactName = '', stream = null, owned = null, mod
     const remote = await realtime.startGeneration({
       localStream,
       context: new X.RealtimeContext({
-        prompt: 'Substitute the person in the video with the person in the reference image. Keep the video exactly as it is: the same background, the same room, the same framing, camera distance and body size. Do not zoom in or crop. Do not bring the reference image background into the video.',
+        prompt: 'Substitute the character in the video with the person in the reference image.',
         referencePath: ref,
       }),
     });
     const remoteTrack = remote.videoTrack && remote.videoTrack.mediaStreamTrack;
     if (!remoteTrack) throw new Error('Xmax returned no video');
     $('vcMain').srcObject = new MediaStream([remoteTrack]);
-    $('vcMain').style.objectFit = 'contain'; // the whole swapped picture, not a cropped (zoomed) slice of it
     $('vcMain').play?.().catch(() => {});
     setVcStatus('Connected', true);
   } catch (e) {
