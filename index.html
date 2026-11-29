@@ -31,6 +31,10 @@
   })();
 </script>
 <link rel="manifest" href="manifest.json" crossorigin="use-credentials">
+<script>
+// Registered right here, as the page starts, so the app is installable and offline-capable without waiting for app.js.
+if ('serviceWorker' in navigator) { try { navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(function () {}); } catch (e) {} }
+</script>
 <link rel="apple-touch-icon" href="icon-192.png">
 <link rel="stylesheet" href="styles.css?v=2026-11-27.6">
     <script>

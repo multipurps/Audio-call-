@@ -39,3 +39,10 @@ test('the Live Swap result is shown whole (contain), and the avatar view goes ba
   assert.match(app, /\$\('vcMain'\)\.style\.objectFit = 'contain'/);
   assert.match(app, /vm\.style\.objectFit = ''/);
 });
+
+test('manifest carries what PWABuilder asks for, and the service worker registers from the page itself', async () => {
+  const m = JSON.parse(readFileSync(new URL('../manifest.json', import.meta.url), 'utf8'));
+  for (const k of ['id', 'description', 'lang', 'dir', 'categories', 'display_override', 'prefer_related_applications']) assert.ok(k in m, k);
+  const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+  assert.match(html, /serviceWorker\.register\('\/sw\.js'/);
+});
