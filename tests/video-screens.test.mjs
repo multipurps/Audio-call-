@@ -17,9 +17,15 @@ test('Live Swap releases the camera and microphone it asked for, even when Xmax 
   assert.match(app.slice(app.indexOf('function closeVideoCall()')), /stopLiveSwap\(\);/);
 });
 
-test('Xmax errors 46008 and 46002 are explained in English; no retry on the cn model', () => {
+test('Live Swap uses the models Xmax keys support (X2.1, then X2.0), never the X2.1.1 preview', () => {
   assert.match(app, /46008/);
   assert.match(app, /46002/);
-  assert.match(app, /XMAX_MODELS = \['x2_1_1_preview_us'\];/);
+  assert.match(app, /XMAX_MODELS = \['x2_1', 'x2_0'\];/);
   assert.match(app, /xmaxNoModel\(e\) && tryNextModel\(\)/);
+});
+
+test('Live Swap loads the SDK that knows X2.1 and asks it for the video size', () => {
+  assert.match(app, /@xmaxai\/web-sdk@1\.1\.5/);
+  assert.doesNotMatch(app, /x2_1_1_preview/);
+  assert.match(app, /resolveModelInputSize/);
 });

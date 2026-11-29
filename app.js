@@ -2386,13 +2386,14 @@ function plainLiveSwapError(message = '') {
 function xmaxDetail(e) {
   if (!e) return 'no detail';
   if (e && (e.apiCode === 46002 || /\b46002\b/.test(String(e.message || '')))) return 'Xmax rejected the API key (Xmax error 46002, "invalid user API Key"). The key saved for this app needs to be checked against your Xmax account.';
-  if (xmaxNoModel(e)) return 'Xmax says no Live Swap model is available right now (Xmax error 46008: "no available model under the current model type"). The cause is on the Xmax side, so please send them that code.';
+  if (xmaxNoModel(e)) return 'Xmax says no Live Swap model is available to this key (Xmax error 46008: "no available model under the current model type"). Xmax API keys work with the X2.1 and X2.0 models only.';
   const bits = [e.code, e.apiCode != null ? `api ${e.apiCode}` : '', e.httpStatus ? `http ${e.httpStatus}` : ''].filter(Boolean).join(' ');
   const msg = String(e.message || e).replace(/\s+/g, ' ').slice(0, 300);
   return bits ? `${bits}: ${msg}` : msg;
 }
-// Only the US model: the cn model answered "invalid API key" (46002) for a working global key, so a retry on it only hid the real error.
-const XMAX_MODELS = ['x2_1_1_preview_us'];
+// Xmax told us (Nov 29): API keys work with X2.1 and X2.0 only. The X2.1.1 preview we used before is not available to keys,
+// which is exactly the "no available model" error 46008. X2.0 is the fallback if X2.1 has none for this account.
+const XMAX_MODELS = ['x2_1', 'x2_0'];
 // Xmax api code 46008 is "no model available under the current model type" (the Chinese text it sends back).
 const xmaxNoModel = (e) => Boolean(e && (e.apiCode === 46008 || /\b46008\b/.test(String(e.message || ''))));
 async function openLiveSwap({ contactName = '', stream = null, owned = null, modelIdx = 0 } = {}) {
@@ -2430,9 +2431,13 @@ async function openLiveSwap({ contactName = '', stream = null, owned = null, mod
     const tk = await tr.json().catch(() => ({}));
     if (!tr.ok || !tk.temporaryApiKey) return fail('Live Swap', tk.error || 'Xmax could not start.');
     stage = 'sdk';
-    const X = await import('https://esm.sh/@xmaxai/web-sdk@1.0.10');
+    const X = await import('https://esm.sh/@xmaxai/web-sdk@1.1.5');
     const client = new X.XmaxClient(new X.XmaxConfiguration({ apiKey: tk.temporaryApiKey, environment: X.XmaxEnvironment.global }));
-    const realtime = client.createRealtimeManager(new X.RealtimeConfiguration({ model: X.RealtimeModel[XMAX_MODELS[modelIdx]] }));
+    const model = X.RealtimeModel[XMAX_MODELS[modelIdx]];
+    const realtime = client.createRealtimeManager(new X.RealtimeConfiguration({ model }));
+    // The video size the model accepts, resolved by the SDK itself instead of a hard-coded one.
+    let size = { width: 720, height: 1280 };
+    try { size = client.createMediaService(model).resolveModelInputSize(size); } catch (e) { console.warn('[live-swap] size', e && e.message); }
     vcXmax = { realtime, tk: tk.temporaryApiKey, timer: null, cam: null, camVid: null, canvasTrack: null };
     // Xmax does not throw when generation fails after it starts. It reports it here, with the real reason.
     const thisRealtime = realtime;
@@ -2453,7 +2458,7 @@ async function openLiveSwap({ contactName = '', stream = null, owned = null, mod
     await camVid.play().catch(() => {});
     vcXmax.camVid = camVid;
     const canvas = document.createElement('canvas');
-    canvas.width = 1024; canvas.height = 1920;
+    canvas.width = size.width; canvas.height = size.height;
     const cctx = canvas.getContext('2d');
     const drawFlipped = () => {
       const vw = camVid.videoWidth, vh = camVid.videoHeight;
@@ -2470,7 +2475,7 @@ async function openLiveSwap({ contactName = '', stream = null, owned = null, mod
     vcXmax.canvasTrack = flippedTrack;
     const localStream = await realtime.createExternalVideoStream({
       videoTrack: flippedTrack,
-      videoFormat: new X.RealtimeVideoFormat({ width: 1024, height: 1920, fps: 15 }),
+      videoFormat: new X.RealtimeVideoFormat({ width: size.width, height: size.height, fps: 15 }),
     });
     stage = 'connect';
     setVcStatus('Opening connection…');
