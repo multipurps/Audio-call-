@@ -36,7 +36,7 @@
 if ('serviceWorker' in navigator) { try { navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(function () {}); } catch (e) {} }
 </script>
 <link rel="apple-touch-icon" href="icon-192.png">
-<link rel="stylesheet" href="styles.css?v=2026-11-29.4">
+<link rel="stylesheet" href="styles.css?v=2026-11-29.5">
     <script>
       // Wake the sleeping backend services the instant the page opens - before
       // sign-in, before app.js downloads, before any splash screen - so they
@@ -159,7 +159,7 @@ if ('serviceWorker' in navigator) { try { navigator.serviceWorker.register('/sw.
       // has to wait for DOMContentLoaded just like the original tag's
       // (implicit, built-in) deferred timing did.
       function loadApp() {
-        import('./app.js?v=2026-11-29.4').catch(function (err) {
+        import('./app.js?v=2026-11-29.5').catch(function (err) {
           showBootError('Something went wrong. Check your connection and try again.', 'Failed to load app.js: ' + ((err && err.stack) || (err && err.message) || String(err)));
         });
       }
@@ -1691,11 +1691,11 @@ if ('serviceWorker' in navigator) { try { navigator.serviceWorker.register('/sw.
     <p class="callDetailAgainStatus" id="callDetailAgainStatus" role="status"></p>
   </div>
 </dialog>
-  <script src="btnLoading.js?v=2026-11-29.4" defer></script>
-  <script src="callWakeLock.js?v=2026-11-29.4" defer></script>
-  <script src="tabpill.js?v=2026-11-29.4" defer></script>
-  <script src="wacalls-media-core.js?v=2026-11-29.4" defer></script>
-  <script src="wacalls-media.js?v=2026-11-29.4" defer></script>
-  <script src="wacalls-call.js?v=2026-11-29.4" defer></script>
+  <script src="btnLoading.js?v=2026-11-29.5" defer></script>
+  <script src="callWakeLock.js?v=2026-11-29.5" defer></script>
+  <script src="tabpill.js?v=2026-11-29.5" defer></script>
+  <script src="wacalls-media-core.js?v=2026-11-29.5" defer></script>
+  <script src="wacalls-media.js?v=2026-11-29.5" defer></script>
+  <script src="wacalls-call.js?v=2026-11-29.5" defer></script>
 </body>
 </html>
