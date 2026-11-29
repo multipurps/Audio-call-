@@ -24,9 +24,9 @@ test('Live Swap uses the models Xmax keys support (X2.1, then X2.0), never the X
   assert.match(app, /xmaxNoModel\(e\) && tryNextModel\(\)/);
 });
 
-test('Live Swap uses the live-call model and SDK that connect for this account', () => {
-  assert.match(app, /@xmaxai\/web-sdk@1\.0\.10/);
-  assert.match(app, /XMAX_MODELS = \['x2_1_1_preview_us'\]/);
+test('Live Swap uses SDK 1.1.5 and the X2.1 / X2.0 models Xmax says keys support', () => {
+  assert.match(app, /@xmaxai\/web-sdk@1\.1\.5/);
+  assert.match(app, /XMAX_MODELS = \['x2_1', 'x2_0'\]/);
 });
 
 test('Live Swap is not zoomed: full-FOV 3:4 camera, whole picture fitted into the model canvas, framing kept by the prompt', () => {
