@@ -46,3 +46,12 @@ test('manifest carries what PWABuilder asks for, and the service worker register
   const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
   assert.match(html, /serviceWorker\.register\('\/sw\.js'/);
 });
+
+test('avatar video call: the callee audio path is unlocked in the tap and falls back to the stream playing on screen', () => {
+  const media = readFileSync(new URL('../wacalls-media.js', import.meta.url), 'utf8');
+  assert.match(media, /prepareOutgoing\(\)/);
+  assert.match(media, /function prepareAudio\(\) \{\s*PeerPlayout\.ensureAudio\(\);\s*Leg\.prepareOutgoing\(\);/);
+  assert.match(media, /stopAudioCapture\(false\)/);
+  assert.match(app, /flyEnsureAvatarAudio\(\)/);
+  assert.match(app, /el\.srcObject\.getAudioTracks/);
+});

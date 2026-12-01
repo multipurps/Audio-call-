@@ -90,6 +90,16 @@
     // The avatar's voice can arrive after the media leg opened. startAudio runs only once at open, so the
     // app calls this when the avatar's audio stream starts, and the callee starts hearing it.
     refreshOutgoingAudio() { if (this.active) this.startAudio(); },
+    // The outgoing audio context is created inside the tap that starts the call. A context created later (when the
+    // avatar's voice arrives, with no tap) stays suspended on iPhones and sends the callee nothing but silence.
+    prepareOutgoing() {
+      if (this.micCtx && this.micCtx.state !== 'closed') { if (this.micCtx.state === 'suspended') this.micCtx.resume().catch(() => {}); return; }
+      try {
+        const AudioCtx = root.AudioContext || root.webkitAudioContext;
+        this.micCtx = new AudioCtx({ sampleRate: 16000 });
+        if (this.micCtx.state === 'suspended') this.micCtx.resume().catch(() => {});
+      } catch (e) { deps.onStatus('could not prepare call audio: ' + e.message); }
+    },
     startAudio() {
       this.stopAudioCapture();
       const stream = deps.getOutgoingAudio ? deps.getOutgoingAudio() : null;
@@ -100,9 +110,9 @@
       }
       this.stopSilence();
       try {
-        const AudioCtx = root.AudioContext || root.webkitAudioContext;
-        this.micCtx = new AudioCtx({ sampleRate: 16000 });
+        if (!this.micCtx || this.micCtx.state === 'closed') this.prepareOutgoing();
         if (this.micCtx.state === 'suspended') this.micCtx.resume().catch(() => {});
+        deps.onStatus('sending call audio (context ' + this.micCtx.state + ')');
         this.micSource = this.micCtx.createMediaStreamSource(stream);
         this.micNode = this.micCtx.createScriptProcessor(2048, 1, 1);
         this.micNode.onaudioprocess = (evt) => {
@@ -117,10 +127,11 @@
         deps.onStatus('could not start call audio: ' + e.message);
       }
     },
-    stopAudioCapture() {
+    // keepContext: the unlocked context survives a restart of the capture; only the end of the call closes it.
+    stopAudioCapture(keepContext = true) {
       if (this.micNode) { try { this.micNode.disconnect(); } catch (e) {} this.micNode = null; }
       if (this.micSource) { try { this.micSource.disconnect(); } catch (e) {} this.micSource = null; }
-      if (this.micCtx) { try { this.micCtx.close(); } catch (e) {} this.micCtx = null; }
+      if (!keepContext && this.micCtx) { try { this.micCtx.close(); } catch (e) {} this.micCtx = null; }
     },
     startSilence() {
       if (this.silenceTimer) return;
@@ -250,7 +261,7 @@
       (this.kfTimers || []).forEach(clearTimeout);
       this.kfTimers = [];
       this.stopSilence();
-      this.stopAudioCapture();
+      this.stopAudioCapture(false);
       clearInterval(this.encodeTimer);
       this.encodeTimer = null;
       if (this.encoder) { try { this.encoder.close(); } catch (e) {} this.encoder = null; }
@@ -360,6 +371,7 @@
   // Returns the callee's voice as a MediaStream (for the avatar's input).
   function prepareAudio() {
     PeerPlayout.ensureAudio();
+    Leg.prepareOutgoing();
     return PeerPlayout.calleeDest ? PeerPlayout.calleeDest.stream : null;
   }
 

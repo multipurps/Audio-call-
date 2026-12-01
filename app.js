@@ -2563,7 +2563,24 @@ flyPeerCanvas.addEventListener('wacalls-frame', () => $('vcPeerPh')?.classList.a
 const FLY_CALL_BRIEF = 'You are on a live WhatsApp video call. Keep to what the person on the line says; respond naturally.';
 function flyOutgoingAudio() {
   if (!flyCall) return null;
-  return flyCall.mode === 'live' ? flyCall.micStream : vcAvatarAudio;
+  if (flyCall.mode === 'live') return flyCall.micStream;
+  if (vcAvatarAudio && vcAvatarAudio.getAudioTracks().length) return vcAvatarAudio;
+  // The audio event may never arrive (or arrive empty). The avatar's voice is also in the stream playing on the
+  // call screen, which is what you hear: take it from there.
+  const el = $('vcMain');
+  const tracks = el && el.srcObject && el.srcObject.getAudioTracks ? el.srcObject.getAudioTracks() : [];
+  return tracks.length ? new MediaStream(tracks) : null;
+}
+// The avatar's audio can show up after the call has connected. Keep asking until the callee is actually fed.
+let flyAudioRetry = null;
+function flyEnsureAvatarAudio() {
+  clearInterval(flyAudioRetry);
+  let tries = 0;
+  flyAudioRetry = setInterval(() => {
+    tries++;
+    if (!flyCall || tries > 40) { clearInterval(flyAudioRetry); flyAudioRetry = null; return; }
+    if (flyOutgoingAudio()) { window.WaCallsMedia?.refreshOutgoingAudio?.(); clearInterval(flyAudioRetry); flyAudioRetry = null; }
+  }, 500);
 }
 function flyAttachCalleeVideo() {
   const self = $('vcSelf');
@@ -2578,6 +2595,7 @@ function flyAttachCalleeVideo() {
 }
 function flyOnConnected() {
   if (!flyCall) return;
+  if (flyCall.mode !== 'live') flyEnsureAvatarAudio();
   flyCall.connectedAt = Date.now();
   flyAttachCalleeVideo();
   if (flyCall.mode === 'live') return; // Live Swap has no greeting
