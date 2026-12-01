@@ -44,3 +44,12 @@ test('a refused dial request says why, not that the carrier could not connect', 
   assert.match(q, /provider said: Invalid caller id \(HTTP 422\)/);
   assert.doesNotMatch(q, /nothing rang/);
 });
+
+test('an ended call that reached voicemail is labelled Voicemail, not an error, and the screen follows the final summary', async () => {
+  const { endedPillFor } = await import('../lib/callStatus.js');
+  assert.equal(endedPillFor('no_answer', "Reached Noah's voicemail. I ended the call without leaving a message."), 'Voicemail');
+  assert.notEqual(endedPillFor('failed', 'The call did not go through.'), 'Voicemail');
+  const { readFileSync } = await import('node:fs');
+  const app = readFileSync(new URL('../app.js', import.meta.url), 'utf8');
+  assert.match(app, /followFinalOutcome\(callRow\.id, note, st, callRow\.outcome_summary\)/);
+});

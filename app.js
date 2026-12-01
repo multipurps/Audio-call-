@@ -6,7 +6,7 @@ import { createPlayback } from './lib/appCallPlayback.js';
 import { describeMonitorMessage, describeMonitorClose, noAudioMessage, MONITOR_NO_AUDIO_MS } from './lib/monitorStatus.js';
 import { callingLineCardView, removeLineConfirm } from './lib/callingLineCard.js';
 import { DEFAULT_MOOD, selectMood, toggleArgue, argueVisible, moodButtonLabel, moodPayload, moodChipVisible } from './lib/moodPicker.js';
-import { answeredCallPill, assistantCallPill, listenInPill, liveCallView, endedCallLabel, formatCallTimer, formatCallMinutes, TERMINAL_STATUSES } from './lib/callStatus.js';
+import { answeredCallPill, assistantCallPill, listenInPill, liveCallView, endedCallLabel, endedPillFor, formatCallTimer, formatCallMinutes, TERMINAL_STATUSES } from './lib/callStatus.js';
 import { mountCreatorEmbed } from './lib/tiktokEmbed.js';
 import { greetingForNow as pickGreeting } from './lib/greeting.js';
 import { isAppCall, callAgainPlatform, transcriptSpeakerLabel, callTalked } from './lib/callDetail.js';
@@ -2928,6 +2928,10 @@ function applyCallStatusUpdate(callRow) {
         note.textContent = reason;
         panel.appendChild(note);
         panel.scrollTop = panel.scrollHeight;
+        setCallStatePill('ended', endedPillFor(st, callRow.outcome_summary));
+        // The call's own summary (voicemail, no answer, an error) is written a moment after the line drops. Keep the
+        // screen in step with it, so the screen and the Recents never tell two different stories.
+        followFinalOutcome(callRow.id, note, st, callRow.outcome_summary);
         // Stays until the person closes it: a failure reason that disappears on its own cannot be read.
         return;
       }
@@ -2936,6 +2940,21 @@ function applyCallStatusUpdate(callRow) {
   }
 }
 let callEndShownFor = null;
+async function followFinalOutcome(callId, noteEl, st, shown) {
+  let last = shown || '';
+  for (let i = 0; i < 10 && noteEl.isConnected; i++) {
+    await new Promise((r) => setTimeout(r, 2000));
+    try {
+      const { data } = await supabase.from('calls').select('outcome_summary').eq('id', callId).maybeSingle();
+      const next = data?.outcome_summary || '';
+      if (next && next !== last) {
+        last = next;
+        noteEl.textContent = next;
+        setCallStatePill('ended', endedPillFor(st, next));
+      }
+    } catch (_) { /* the screen already shows the outcome it has */ }
+  }
+}
 
 // True while a video call (WhatsApp video or Live/Avatar) owns the screen.
 function videoCallOnScreen() { return Boolean(flyCall) || !document.getElementById('videoCallScreen').classList.contains('hidden'); }
