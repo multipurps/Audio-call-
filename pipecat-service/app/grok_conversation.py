@@ -45,6 +45,8 @@ END_CALL_RESPONSE_TIMEOUT_SECS = 8.0
 # word was played and produced a made-up first turn. Caller audio is held back until the greeting has
 # played out (or this long has passed, so a missing end-of-greeting signal can never leave the call deaf).
 GREETING_HOLD_MAX_SECS = 6.0
+# Last resort when the model has no way to write the opening: a person picking up says this.
+OPENING_FALLBACK = "Hello?"
 GREETING_HOLD_TAIL_SECS = 0.35
 # Said once if the brain fails to write a reply, so the caller is not left in silence.
 BRAIN_FALLBACK_LINE = "Sorry, I lost my train of thought. Could you say that again?"
@@ -152,6 +154,7 @@ class GrokAgentConversation:
         prompt: str,
         greeting: str | None,
         voice_id: str | None,
+        opening_cue: str | None = None,
         transcript: Any = None,
         provider: str = "grok",
         language: str | None = None,
@@ -164,6 +167,8 @@ class GrokAgentConversation:
         self._on_ended = on_ended
         self._transcript = transcript
         self._greeting = greeting
+        # With no fixed greeting, the model opens the call itself, guided by this stage direction and its brief.
+        self._opening_cue = opening_cue
         # Our own model writes the replies when one is given (Inworld only hears, takes turns and speaks).
         self._brain = brain if provider == "inworld" else None
         self._prompt = prompt
@@ -247,7 +252,26 @@ class GrokAgentConversation:
                 await self._speak(self._greeting)
             else:
                 await self._client.send_greeting(self._greeting)
+        elif (self._opening_cue or "").strip():
+            await self._open_with_model()
         self._task = asyncio.create_task(self._pump(), name=f"grok-events-{self._session_id}")
+
+    async def _open_with_model(self) -> None:
+        """No fixed line: the model opens the call from the person's private brief, starting with hello."""
+        cue = (self._opening_cue or "").strip()
+        send_opening = getattr(self._client, "send_opening", None)
+        if self._brain is not None and cue:
+            # The cue is a stage direction in the model's context, not something the caller said.
+            self._history.append({"role": "user", "content": cue})
+            self._hold_caller_audio = True
+            self._hold_deadline = time.monotonic() + GREETING_HOLD_MAX_SECS
+            self._turn_task = asyncio.create_task(self._run_turn(), name=f"agent-opening-{self._session_id}")
+            logger.info("agent model opening the call session=%s", self._session_id)
+        elif send_opening is not None and cue:
+            await send_opening(cue)
+            logger.info("agent model opening the call session=%s", self._session_id)
+        else:
+            await self._client.send_greeting(OPENING_FALLBACK)  # nothing to write it with: a plain hello
 
     async def push_audio(self, frame: Any) -> None:
         """Caller audio, sent as it arrives."""

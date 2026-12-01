@@ -522,3 +522,17 @@ async def test_goodbyes_exchanged_hang_up_an_agent_call_through_the_real_supervi
         await asyncio.sleep(0.05)
     assert ctl == ['{"type":"hangup","reason":"assistant-ended-call"}']
     assert conv._stopped
+
+
+def test_agent_with_no_fixed_greeting_opens_with_a_hello_from_the_model_not_can_you_hear_me():
+    import re
+    from app import conversation, live
+
+    for cue in (conversation.OPENING_CUE, live.OPENING_CUE):
+        flat = " ".join(cue.split())
+        assert "hello" in flat.lower()
+        assert "Never open by asking whether they can hear you" in flat
+    assert "hear" not in conversation.DEFAULT_GREETING.lower()
+    src = open(conversation.__file__).read()
+    # the agent gets no fixed line unless one was set on purpose; its own model writes the opening
+    assert "if (self.is_app_call or (self._settings.greeting or \"\").strip()) else None" in src

@@ -51,7 +51,7 @@ from app.monitor import DIRECTION_CALLER, DIRECTION_EMYSA, get_hub
 #: OPENING_CUE - so nothing about the intro is hardcoded. It deliberately names
 #: nobody and nothing: the speaker is the person who set the call up, and the
 #: system placing the call never introduces itself.
-DEFAULT_GREETING = "Hey, can you hear me okay?"
+DEFAULT_GREETING = "Hello?"
 
 #: Added to the LLM context the moment the callee answers, then the model is run.
 #: It is a stage direction for the model, not something the person said.
@@ -68,7 +68,9 @@ OPENING_CUE = (
     "are speaking as would if they had just rung someone: a short, natural hello, "
     "one or two short sentences. Do not introduce yourself unless your private "
     "brief says to, and do not mention any assistant, system or product. If the "
-    "brief says to open a particular way, do exactly that.]"
+    "brief says to open a particular way, do exactly that. Otherwise begin with a plain "
+    "hello (Hello, Hi or Hey), like a person would. Never open by asking whether they can "
+    "hear you.]"
 )
 
 #: Outbound audio is released in frames of this many milliseconds.
@@ -892,7 +894,10 @@ class CallConversation(_BaseConversation):
             send_control=self._send_control,
             on_ended=self._on_ended,
             prompt=prompt,
-            greeting=self.greeting_text,
+            # A line is spoken verbatim only when one is set (ASSISTANT_GREETING) or it is the in-app call.
+            # Otherwise None: the agent's own model opens the call from the private brief, starting with hello.
+            greeting=self.greeting_text if (self.is_app_call or (self._settings.greeting or "").strip()) else None,
+            opening_cue=APP_OPENING_CUE if self.is_app_call else OPENING_CUE,
             voice_id=link.voice_id,
             transcript=self.transcript,
             provider=link.provider,

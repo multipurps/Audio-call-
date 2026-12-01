@@ -195,7 +195,8 @@ BACKEND_INSTRUCTIONS = (
 #: itself, in its own words.
 OPENING_CUE = (
     "The person you are calling has just picked up. Open the call now, in your own "
-    "voice, the way your instructions describe."
+    "voice, the way your instructions describe. Unless they say otherwise, begin with a "
+    "plain hello (Hello, Hi or Hey). Never open by asking whether they can hear you."
 )
 
 

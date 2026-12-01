@@ -118,6 +118,14 @@ class GrokRealtimeClient:
             },
         })
 
+    async def send_opening(self, cue: str) -> None:
+        """Stage direction as the first turn, then the model speaks first in its own words."""
+        await self._send({
+            "type": "conversation.item.create",
+            "item": {"type": "message", "role": "user", "content": [{"type": "input_text", "text": cue}]},
+        })
+        await self.send_response_create()
+
     async def send_function_result(self, call_id: str, output: dict[str, Any]) -> None:
         """Answer a function call the model made, then the model carries on (see send_response_create)."""
         await self._send({
