@@ -65,10 +65,8 @@ export default async function handler(req, res) {
       byUser: call?.status === 'canceling',
     });
     update.status = outcome.status;
-    // The carrier's own report, so a failure is never just our reading of it.
-    const rang = call?.created_at ? Math.max(0, Math.round((Date.now() - new Date(call.created_at).getTime()) / 1000)) : null;
-    const report = `Carrier report: ${voicemail ? 'voicemail' : CallStatus}${SipResponseCode ? `, SIP ${SipResponseCode}` : ''}${ErrorCode ? `, code ${ErrorCode}` : ''}${rang != null ? `, ${rang}s after dialing` : ''}.`;
-    if (outcome.summary) update.outcome_summary = `${outcome.summary} ${report}`;
+    // The carrier's raw report (status, SIP code, error code, timing) is in the server log above, not in the summary.
+    if (outcome.summary) update.outcome_summary = outcome.summary;
   } else if (droppedFast) {
     // Connected for a few seconds and gone, with no voicemail flag: say exactly that rather than nothing.
     update.outcome_summary = `The call to ${who || 'them'} connected for ${seconds} second${seconds === 1 ? '' : 's'} and then ended before any conversation. It may have gone to voicemail or dropped. Try again.`;

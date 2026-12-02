@@ -55,3 +55,13 @@ test('avatar video call: the callee audio path is unlocked in the tap and falls 
   assert.match(app, /flyEnsureAvatarAudio\(\)/);
   assert.match(app, /el\.srcObject\.getAudioTracks/);
 });
+
+test('every call starts listen-in by itself from an audio context unlocked by the first tap', () => {
+  assert.match(app, /function unlockAppAudio\(\)/);
+  assert.match(app, /\['touchend', 'click', 'keydown'\]\.forEach/);
+  assert.match(app, /autoListenIn\(callId\);/);
+  assert.match(app, /armCallMonitor\(callId, appAudioCtx\)/);
+  // the shared context is never closed with a monitor
+  assert.match(app, /function closeMonitorCtx\(ctx\) \{ if \(ctx && ctx !== appAudioCtx\)/);
+  assert.doesNotMatch(app, /mon\.ctx\?\.close\(\)/);
+});

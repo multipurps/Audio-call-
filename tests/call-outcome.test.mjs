@@ -18,9 +18,9 @@ test('voicemail is named and says the call was ended', () => {
 
 test('failed calls give the real reason, not a generic failure', () => {
   assert.match(d({ twilioStatus: 'failed', sipResponseCode: 404 }).summary, /doesn't exist/);
-  assert.match(d({ twilioStatus: 'failed', errorCode: 21215 }).summary, /aren't enabled/);
-  assert.match(d({ twilioStatus: 'failed', errorCode: 21219 }).summary, /trial/);
-  assert.match(d({ twilioStatus: 'failed', errorCode: 99999 }).summary, /provider code 99999/);
+  assert.match(d({ twilioStatus: 'failed', errorCode: 21215 }).summary, /aren't available yet/);
+  assert.match(d({ twilioStatus: 'failed', errorCode: 21219 }).summary, /aren't available yet/);
+  assert.doesNotMatch(d({ twilioStatus: 'failed', errorCode: 99999 }).summary, /99999|code/i);
   assert.doesNotMatch(d({ twilioStatus: 'failed' }).summary, /provider code/);
   assert.match(d({ twilioStatus: 'failed' }).summary, /nothing rang/);
 });
@@ -36,13 +36,15 @@ test('user cancel is not called a failure of the number', () => {
 });
 
 test('a refused dial request says why, not that the carrier could not connect', () => {
-  assert.match(describeDialRejection({ status: 401 }).summary, /refused our login \(HTTP 401\)/);
-  assert.match(describeDialRejection({ status: 404 }).summary, /could not be found/);
-  assert.match(describeDialRejection({ status: 503 }).summary, /problem on its side/);
-  assert.match(describeDialRejection({ status: 422, code: 21219 }).summary, /trial/);
+  // Plain words only: nothing a non-technical person cannot act on (no HTTP codes, tokens or provider text).
+  assert.match(describeDialRejection({ status: 401 }).summary, /calling service is not working on our side/);
+  assert.match(describeDialRejection({ status: 404 }).summary, /calling service is not working on our side/);
+  assert.match(describeDialRejection({ status: 503 }).summary, /busy right now/);
+  assert.match(describeDialRejection({ status: 422, code: 21219 }).summary, /aren't available yet/);
   const q = describeDialRejection({ status: 422, detail: 'Invalid  caller id' }).summary;
-  assert.match(q, /provider said: Invalid caller id \(HTTP 422\)/);
-  assert.doesNotMatch(q, /nothing rang/);
+  assert.match(q, /check the number and try again/i);
+  assert.doesNotMatch(q, /nothing rang|HTTP|Invalid|token|API/);
+  for (const s of [401, 404, 429, 503, 422]) assert.doesNotMatch(describeDialRejection({ status: s, detail: 'x' }).summary, /HTTP|token|API|code \d/);
 });
 
 test('an ended call that reached voicemail is labelled Voicemail, not an error, and the screen follows the final summary', async () => {

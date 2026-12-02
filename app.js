@@ -3060,6 +3060,7 @@ function openCallScreen(callId, toNumber, contactName) {
   };
 
   $('callAudioBtn').onclick = () => toggleCallMonitor();
+  autoListenIn(callId); // every call: you hear both sides without having to find the speaker button
   $('callKeypadBtn').onclick = () => {
     $('dialStatus').textContent = '';
     updateDialMatch();
@@ -3075,6 +3076,28 @@ function openCallScreen(callId, toNumber, contactName) {
 // affect what the recipient hears, and there is no feedback loop into the
 // line. One monitor at a time: starting a new one closes the old first.
 let callMonitor = null;
+
+// One audio context for hearing calls, unlocked by the person's first tap anywhere in the app. Phones only let
+// audio start from a tap; a call screen opens later, after network waits, so it cannot unlock audio itself.
+// Listen-in therefore starts by itself on every call, using this already-unlocked context.
+let appAudioCtx = null;
+function unlockAppAudio() {
+  try {
+    if (navigator.audioSession) navigator.audioSession.type = 'playback'; // iOS: ignore the silent switch
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    if (!appAudioCtx || appAudioCtx.state === 'closed') appAudioCtx = new AC();
+    if (appAudioCtx.state === 'suspended') appAudioCtx.resume().catch(() => {});
+  } catch (_) { /* no audio on this device */ }
+}
+['touchend', 'click', 'keydown'].forEach((ev) => document.addEventListener(ev, unlockAppAudio, { capture: true, passive: true }));
+// The shared context outlives the monitor; every other context is closed with it.
+function closeMonitorCtx(ctx) { if (ctx && ctx !== appAudioCtx) { try { ctx.close(); } catch (_) {} } }
+function autoListenIn(callId) {
+  if (callMonitor || callMonitorArmed) return;
+  unlockAppAudio();
+  if (appAudioCtx && appAudioCtx.state !== 'closed') armCallMonitor(callId, appAudioCtx);
+}
 
 function resetCallAudioBtn() {
   const btn = $('callAudioBtn');
@@ -3092,7 +3115,7 @@ function cancelArmedMonitor({ keepCtx = false } = {}) {
   callMonitorArmed = null;
   if (!armed) return;
   clearTimeout(armed.timer);
-  if (!keepCtx) { try { armed.ctx?.close(); } catch {} }
+  if (!keepCtx) closeMonitorCtx(armed.ctx);
   resetCallAudioBtn();
 }
 
@@ -3117,7 +3140,7 @@ function armCallMonitor(callId, ctx) {
     if (callMonitorArmed !== armed) return;
     if (ok) {
       cancelArmedMonitor({ keepCtx: true });
-      try { startCallMonitor(payload.url, callId, ctx); } catch { try { ctx.close(); } catch {} }
+      try { startCallMonitor(payload.url, callId, ctx); } catch { closeMonitorCtx(ctx); }
       return;
     }
     if (payload?.code === 'not-live') { cancelArmedMonitor(); return; } // call ended
@@ -3138,7 +3161,7 @@ function stopCallMonitor() {
     // Counts only (never audio or text): window.__emysaLastListenIn in the console.
     window.__emysaLastListenIn = { caller: mon.lanes?.[1]?.playback?.stats(), emysa: mon.lanes?.[2]?.playback?.stats() };
   } catch {}
-  try { mon.ctx?.close(); } catch {}
+  closeMonitorCtx(mon.ctx);
   resetCallAudioBtn();
 }
 
@@ -3176,14 +3199,15 @@ async function toggleCallMonitor() {
   }
   let ctx = null;
   try {
-    ctx = new AudioCtx();
+    unlockAppAudio();
+    ctx = (appAudioCtx && appAudioCtx.state !== 'closed') ? appAudioCtx : new AudioCtx();
     const resume = ctx.resume?.();
     if (resume?.catch) resume.catch(() => {});
   } catch {
     setCallStatePill('connecting', 'Monitoring unavailable');
     return;
   }
-  const abandonCtx = () => { try { ctx?.close(); } catch {} };
+  const abandonCtx = () => closeMonitorCtx(ctx);
   let payload = null;
   try {
     const resp = await authedFetch('/api/calls?action=monitor-token', {
@@ -3279,7 +3303,7 @@ function startCallMonitor(url, callId, unlockedCtx) {
   try {
     ws = new WebSocket(url);
   } catch (err) {
-    try { ctx.close(); } catch {}
+    closeMonitorCtx(ctx);
     console.error('[listen-in] PUBLIC_ASSISTANT_WS_URL is not a valid wss:// address', err);
     setCallStatePill('connecting', 'Listen-in isn\u2019t available right now');
     return;
