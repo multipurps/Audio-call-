@@ -191,7 +191,7 @@ test('a call with no captured conversation states that plainly instead of a gene
   assert.match(String(call.outcome_summary), /ended before anyone spoke/i);
   const chatRows = f.db.tables.assistant_messages.filter((m) => m.call_id === 'call-a');
   assert.equal(chatRows.length, 1);
-  assert.match(chatRows[0].content, /not captured/i);
+  assert.match(chatRows[0].content, /ended before anyone spoke/i);
 });
 
 test('rejected, busy, unanswered and disconnected all land in truthful terminal states', async () => {
