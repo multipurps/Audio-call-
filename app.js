@@ -564,9 +564,21 @@ async function renderProfileHeader() {
   apply(await fetchProfileCached('avatar_url, name, language', 'profile.header'));
 }
 
+// The call services sleep when idle and need up to a minute to wake. Wake them as soon as the app is in use, and
+// again whenever it comes back to the front, so a call placed later never answers into a sleeping service.
+let lastWarmAt = 0;
+function warmCallServices() {
+  if (!currentSession || Date.now() - lastWarmAt < 4 * 60 * 1000) return;
+  lastWarmAt = Date.now();
+  authedFetch('/api/calls?action=warm', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }).catch(() => {});
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') warmCallServices(); });
+setInterval(() => { if (document.visibilityState === 'visible') warmCallServices(); }, 4 * 60 * 1000);
+
 supabase.auth.onAuthStateChange((_event, session) => {
   if (session?.user) {
     enterApp(session);
+    warmCallServices();
   } else {
     // A session that cannot refresh because the phone is offline is not a sign-out: keep the app open.
     if (_event !== 'SIGNED_OUT' && !navigator.onLine && !currentUser && enterOffline()) return;

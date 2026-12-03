@@ -9,6 +9,7 @@ import { createChatCompletion, hasConfiguredLlm } from '../lib/llmClient.js';
 import { resolvePersonSession } from '../lib/personSession.js';
 import { normalizePhone } from '../lib/phoneNumbers.js';
 import { callSessionId } from '../lib/callNote.js';
+import { wakeServices } from '../lib/phoneCalls.js';
 import { maybeGenerateCallSummary, waitForCallSummary, recoverMissingSummaries } from '../lib/callSession.js';
 import {
   availableChannels, checkVerification, getPhoneLine, isApproved, publicLine,
@@ -101,6 +102,7 @@ export default async function handler(req, res) {
     case 'delete': return deleteCalls(req, res, supabase, userId);
     case 'get': return getCall(req, res, supabase, userId);
     case 'monitor-token': return monitorToken(req, res, supabase, userId);
+    case 'warm': await wakeServices(); return res.status(200).json({ ok: true }); // start the sleeping call services early
     case 'app-call-start': return appCallStart(req, res, supabase, userId);
     case 'recover-summaries': return recoverSummaries(req, res, supabase, userId);
     case 'app-call-brief': return appCallBrief(req, res, supabase, userId);
@@ -300,7 +302,9 @@ async function monitorToken(req, res, supabase, userId) {
   if (!['queued', 'ringing', 'in_progress'].includes(call.status)) {
     return res.status(409).json({ error: `Call is not live (status: ${call.status})`, code: 'not-live' });
   }
-  const sessionId = callSessionId(call);
+  // Phone calls always run on the call service under the call's own id. Whether the app's server can also place
+  // live notes is a separate setting, and must not decide whether you can hear your own call.
+  const sessionId = (call.platform === 'phone' || call.platform === 'twilio') ? `call-${call.id}` : callSessionId(call);
   if (!sessionId) {
     console.warn(`monitorToken: no bridge session for call=${callId} platform=${call.platform} hasPlatformCallId=${Boolean(call.platform_call_id)}`);
     const platformLabel = ({ whatsapp: 'WhatsApp', telegram: 'Telegram', signal: 'Signal' })[call.platform];

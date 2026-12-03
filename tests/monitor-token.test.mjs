@@ -88,11 +88,28 @@ test('monitor-token refuses finished calls and lines with no monitor stream', as
   const done = await request(f.handler, 'monitor-token', { callId: 'call-done' });
   assert.equal(done.code, 409);
   assert.match(done.data.error, /not live/i);
-  // Phone calls only expose a monitor stream once bridged to the assistant
-  // service (TWILIO_VIA_PIPECAT) — say so instead of handing back a dead socket.
+  // A phone call is always on the call service under its own id. Whether this server can also send live notes
+  // (ASSISTANT_BRIDGE_URL) must not decide whether you can hear your own call.
   const phone = await request(f.handler, 'monitor-token', { callId: 'call-phone' });
-  assert.equal(phone.code, 409);
-  assert.match(phone.data.error, /not enabled/i);
+  assert.equal(phone.code, 200, JSON.stringify(phone.data));
+  assert.equal(phone.data.sessionId, 'call-call-phone');
+  assert.match(phone.data.url, /\/monitor\/call-call-phone\?token=/);
+});
+
+test('warm starts the sleeping call services (relay and assistant), even with no warm-up address set', async () => {
+  const seen = [];
+  const real = globalThis.fetch;
+  globalThis.fetch = async (u) => { seen.push(String(u)); return { ok: true }; };
+  try {
+    const { wakeServices } = await import('../lib/phoneCalls.js');
+    await wakeServices({ RELAY_WS_URL: 'wss://relay.test/stream', ASSISTANT_BRIDGE_URL: 'wss://assistant.test/stream' });
+  } finally { globalThis.fetch = real; }
+  assert.ok(seen.some((u) => u.startsWith('https://assistant.test')), seen.join(','));
+  assert.ok(seen.some((u) => u.includes('relay.test')), seen.join(','));
+  const { readFileSync } = await import('node:fs');
+  const app = readFileSync(new URL('../app.js', import.meta.url), 'utf8');
+  assert.match(app, /function warmCallServices\(\)/);
+  assert.match(app, /document\.addEventListener\('visibilitychange'/);
 });
 
 test('monitor-token reports missing configuration honestly', async () => {

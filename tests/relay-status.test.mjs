@@ -188,7 +188,7 @@ test('a call with no captured conversation states that plainly instead of a gene
     durationSeconds: 60,
   });
   const call = row(f, 'call-a');
-  assert.match(String(call.outcome_summary), /not captured/i);
+  assert.match(String(call.outcome_summary), /ended before anyone spoke/i);
   const chatRows = f.db.tables.assistant_messages.filter((m) => m.call_id === 'call-a');
   assert.equal(chatRows.length, 1);
   assert.match(chatRows[0].content, /not captured/i);
