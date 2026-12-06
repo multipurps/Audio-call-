@@ -1612,37 +1612,10 @@ body::before{content:""; position:absolute; top:0; left:0; right:0; height:var(-
 [data-theme="cream"] #authScreen .authHint, [data-theme="white"] #authScreen .authHint,
 [data-theme="cream"] #authScreen .field > label, [data-theme="white"] #authScreen .field > label{color:#fff; text-shadow:0 1px 8px rgba(0,0,0,.45);}
 
-/* ---------- Bottom nav: liquid glass. A floating capsule that blurs and saturates whatever is behind it, with a
-   bright rim, a soft specular sheen and a glass pill under the active tab. ---------- */
-#tabBar{
-  gap:6px; padding:6px; border-radius:999px; bottom:max(14px, env(safe-area-inset-bottom, 0px));
-  background:linear-gradient(180deg, rgba(255,255,255,.22) 0%, rgba(255,255,255,.07) 48%, rgba(255,255,255,.12) 100%);
-  background-color:rgba(var(--fg-rgb), .06);
-  -webkit-backdrop-filter:blur(22px) saturate(190%) brightness(1.08); backdrop-filter:blur(22px) saturate(190%) brightness(1.08);
-  border:1px solid rgba(255,255,255,.22);
-  box-shadow:
-    inset 0 1.5px 0 rgba(255,255,255,.55),      /* top rim light */
-    inset 0 -1px 0 rgba(255,255,255,.12),       /* bottom rim */
-    inset 0 0 18px rgba(255,255,255,.07),       /* inner glow */
-    0 10px 30px rgba(0,0,0,.38), 0 2px 8px rgba(0,0,0,.25);
-  overflow:hidden; isolation:isolate;
-}
-#tabBar::before{ /* specular sheen across the upper half */
-  content:""; position:absolute; left:8%; right:8%; top:1px; height:46%; border-radius:999px; pointer-events:none; z-index:0;
-  background:linear-gradient(180deg, rgba(255,255,255,.34), rgba(255,255,255,0));
-  -webkit-mask-image:linear-gradient(90deg, transparent, #000 25%, #000 75%, transparent); mask-image:linear-gradient(90deg, transparent, #000 25%, #000 75%, transparent);
-  opacity:.7;
-}
-.tabPill{
-  top:6px; height:52px;
-  background:linear-gradient(180deg, rgba(255,255,255,.34), rgba(255,255,255,.12));
-  -webkit-backdrop-filter:blur(8px) saturate(170%); backdrop-filter:blur(8px) saturate(170%);
-  box-shadow:inset 0 1.5px 0 rgba(255,255,255,.6), inset 0 -1px 0 rgba(255,255,255,.18), 0 3px 12px rgba(0,0,0,.28);
-}
-.tabBtn{height:52px;}
-.tabBtn.active{color:var(--text);}
-.tabBtn:not(.active){color:rgba(var(--fg-rgb), .8);}
-@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
-  #tabBar{background:rgba(40,40,46,.85);}
-}
-@media (prefers-reduced-transparency: reduce){ #tabBar{-webkit-backdrop-filter:none; backdrop-filter:none; background:var(--surface-2,#1c1c20);} }
+/* ---------- Bottom nav: glisse's liquid-glass TabBar (glassnav.js). The old bar stays in the DOM as the source of truth
+   for tab switching; it is only hidden once the glass bar has really mounted, so a failed load never leaves no nav. ---------- */
+#glassTabHost{position:absolute; left:50%; bottom:max(14px, env(safe-area-inset-bottom, 0px)); transform:translateX(-50%); z-index:11; display:none;}
+body.glassNavOn #glassTabHost{display:block;}
+body.glassNavOn #tabBar{visibility:hidden; pointer-events:none;}
+body.glassNavOn #tabScrim{display:none;}
+.gtIcon{display:inline-flex;} .gtIcon svg{width:24px; height:24px; display:block; fill:none;} .gtIcon svg[fill="none"] path[fill]{fill:currentColor;}
