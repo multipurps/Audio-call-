@@ -34,7 +34,7 @@
     // ---- Liquid swatch + bounce. A glass swatch sits under the selected tab. Its two edges are real springs with different
     // stiffness: the leading edge races ahead and stretches the swatch toward the tab it is heading for, the trailing edge
     // catches up, and both overshoot and settle (that is the bounce). While it travels it squashes thin, then pops back.
-    const swatch = document.createElement('div'); swatch.className = 'gtSwatch'; swatch.setAttribute('aria-hidden', 'true'); host.appendChild(swatch);
+    const swatch = { style: {} }; // glisse draws its own selection lens; my extra swatch covered the icon, so it is not shown
     const reduce = matchMedia('(prefers-reduced-motion: reduce)');
     const tabEls = () => [...host.querySelectorAll('[role="tab"]')].length ? [...host.querySelectorAll('[role="tab"]')] : [...mountEl.querySelectorAll('button')];
     const targetRect = () => {
@@ -48,7 +48,7 @@
       const w = Math.max(8, R - L);
       const stretch = Math.min(1, Math.abs(vL - vR) / 1400 + speed);
       const sy = 1 - 0.16 * stretch, sx = 1 + 0.05 * stretch;
-      swatch.style.cssText = `opacity:1;width:${w.toFixed(1)}px;height:${(t.b - t.t).toFixed(1)}px;top:${t.t.toFixed(1)}px;transform:translate3d(${L.toFixed(1)}px,0,0) scale(${sx.toFixed(3)},${sy.toFixed(3)})`;
+      if (false) swatch.style.cssText = `opacity:1;width:${w.toFixed(1)}px;height:${(t.b - t.t).toFixed(1)}px;top:${t.t.toFixed(1)}px;transform:translate3d(${L.toFixed(1)}px,0,0) scale(${sx.toFixed(3)},${sy.toFixed(3)})`;
     };
     const step = (now) => {
       const t = targetRect(); if (!t) { raf = 0; return; }
