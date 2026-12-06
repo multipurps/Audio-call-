@@ -1193,7 +1193,33 @@ function resetMood() { moodState = { ...DEFAULT_MOOD }; moodMenuOpen = false; re
 // pointerdown is cancelled on the chip and menu so tapping them never blurs the text box
 // (which would drop the keyboard and make the whole bar jump).
 ['moodBtn', 'moodMenu'].forEach((id) => $(id).addEventListener('pointerdown', (e) => e.preventDefault()));
-$('moodBtn').addEventListener('click', () => { moodMenuOpen = !moodMenuOpen; renderMood(); });
+// Expandable like expandable-bottom-tabs' status menu: press the chip and the options spring out of it; either tap a row,
+// or keep the finger down, slide across the rows and let go on one to pick it. A plain tap on the chip toggles it.
+let moodDrag = null;
+const moodRowAt = (x, y) => { const el = document.elementFromPoint(x, y); return el && el.closest ? el.closest('#moodMenu .moodItem') : null; };
+const clearHot = () => document.querySelectorAll('#moodMenu .moodItem[data-hot]').forEach((r) => r.removeAttribute('data-hot'));
+$('moodBtn').addEventListener('pointerdown', (e) => {
+  moodDrag = { wasOpen: moodMenuOpen, moved: false, x: e.clientX, y: e.clientY };
+  if (!moodMenuOpen) { moodMenuOpen = true; renderMood(); }
+});
+document.addEventListener('pointermove', (e) => {
+  if (!moodDrag) return;
+  if (!moodDrag.moved && Math.hypot(e.clientX - moodDrag.x, e.clientY - moodDrag.y) > 8) moodDrag.moved = true;
+  if (!moodDrag.moved) return;
+  const row = moodRowAt(e.clientX, e.clientY); clearHot();
+  if (row) { row.setAttribute('data-hot', ''); }
+});
+const endMoodDrag = (e, cancelled) => {
+  const d = moodDrag; if (!d) return; moodDrag = null; clearHot();
+  if (cancelled) return;
+  const row = d.moved ? moodRowAt(e.clientX, e.clientY) : null;
+  if (row) { row.click(); return; }
+  const onChip = e.target && e.target.closest && e.target.closest('#moodBtn');
+  if (!d.moved && onChip && d.wasOpen) { moodMenuOpen = false; renderMood(); }  // tap on the chip while open closes it
+};
+document.addEventListener('pointerup', (e) => endMoodDrag(e, false));
+document.addEventListener('pointercancel', (e) => endMoodDrag(e, true));
+$('moodBtn').addEventListener('click', (e) => { if (e.detail === 0) { moodMenuOpen = !moodMenuOpen; renderMood(); } }); // keyboard
 document.querySelectorAll('#moodMenu .moodItem').forEach((el) => el.addEventListener('click', () => {
   moodState = selectMood(moodState, el.dataset.mood);
   moodMenuOpen = moodState.mood === 'angry'; // Angry stays open so Argue is right there
