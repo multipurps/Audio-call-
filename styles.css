@@ -1619,3 +1619,15 @@ body.glassNavOn #glassTabHost{display:block;}
 body.glassNavOn #tabBar{visibility:hidden; pointer-events:none;}
 body.glassNavOn #tabScrim{display:none;}
 .gtIcon{display:inline-flex;} .gtIcon svg{width:24px; height:24px; display:block; fill:none;} .gtIcon svg[fill="none"] path[fill]{fill:currentColor;}
+
+/* Liquid swatch under the selected glass tab. */
+#glassTabHost{touch-action:manipulation;}
+#glassTabRoot{position:relative; z-index:1;}
+.gtSwatch{position:absolute; left:0; top:0; z-index:2; width:0; opacity:0; border-radius:999px; pointer-events:none; transform-origin:center;
+  background:linear-gradient(180deg, rgba(255,255,255,.34), rgba(255,255,255,.1));
+  background:linear-gradient(180deg, rgba(255,255,255,.34), color-mix(in srgb, var(--accent) 22%, rgba(255,255,255,.08)));
+  -webkit-backdrop-filter:blur(6px) saturate(170%); backdrop-filter:blur(6px) saturate(170%);
+  box-shadow:inset 0 1.5px 0 rgba(255,255,255,.6), inset 0 -1px 0 rgba(255,255,255,.16), 0 4px 16px rgba(0,0,0,.25);}
+#glassTabHost > #glassTabRoot{transition:transform .55s cubic-bezier(.34,1.56,.64,1);}
+#glassTabHost.gtPress > #glassTabRoot{transform:scale(.955);}
+@media (prefers-reduced-motion: reduce){ #glassTabHost > #glassTabRoot{transition:none;} }
