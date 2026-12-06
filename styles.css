@@ -1619,7 +1619,3 @@ body.glassNavOn #glassTabHost{display:block;}
 body.glassNavOn #tabBar{visibility:hidden; pointer-events:none;}
 body.glassNavOn #tabScrim{display:none;}
 .gtIcon{display:inline-flex;} .gtIcon svg{width:24px; height:24px; display:block; fill:none;} .gtIcon svg[fill="none"] path[fill]{fill:currentColor;}
-#glassTabHost{transition:filter .25s ease; will-change:transform;}
-#glassTabHost.gtPress > *{transform:scale(.95); transition:transform .45s cubic-bezier(.34,1.56,.64,1);}
-#glassTabHost > *{transition:transform .6s cubic-bezier(.34,1.56,.64,1);}
-@media (prefers-reduced-motion: reduce){ #glassTabHost > *{transition:none;} }

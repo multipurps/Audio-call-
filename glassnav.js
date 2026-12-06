@@ -26,25 +26,9 @@
       'aria-label': 'Main navigation', items: items(), value: activeTab(),
       onValueChange: (v) => { const real = bar.querySelector(`.tabBtn[data-tab="${v}"]`); if (real) real.click(); },
     }));
-    // Bouncy: the bar squashes and springs back whenever the tab changes, and dips while a finger is down.
-    const reduce = matchMedia('(prefers-reduced-motion: reduce)');
-    let shown = activeTab();
-    const bounce = () => {
-      if (reduce.matches || !host.animate) return;
-      host.animate([
-        { transform: 'translateX(-50%) scale(1,1)' },
-        { transform: 'translateX(-50%) scale(1.07,.9)', offset: .22 },
-        { transform: 'translateX(-50%) scale(.97,1.06)', offset: .48 },
-        { transform: 'translateX(-50%) scale(1.02,.99)', offset: .72 },
-        { transform: 'translateX(-50%) scale(1,1)' },
-      ], { duration: 620, easing: 'cubic-bezier(.34,1.56,.64,1)' });
-      try { navigator.vibrate && navigator.vibrate(8); } catch (_) {}
-    };
-    host.addEventListener('pointerdown', () => host.classList.add('gtPress'));
-    ['pointerup', 'pointercancel', 'pointerleave'].forEach((ev) => host.addEventListener(ev, () => host.classList.remove('gtPress')));
     render();
     document.body.classList.add('glassNavOn');
-    new MutationObserver(() => { render(); const now = activeTab(); if (now !== shown) { shown = now; bounce(); } }).observe(bar, { subtree: true, attributes: true, attributeFilter: ['class'] });
+    new MutationObserver(render).observe(bar, { subtree: true, attributes: true, attributeFilter: ['class'] });
   } catch (err) {
     console.warn('[glassnav] glisse could not load; keeping the regular nav', err);
     document.body.classList.remove('glassNavOn');
