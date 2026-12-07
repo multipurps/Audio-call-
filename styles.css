@@ -1631,3 +1631,11 @@ body.glassNavOn #tabScrim{display:none;}
 @keyframes gtRecent{0%{transform:rotate(0) scale(1);}60%{transform:rotate(380deg) scale(1.1);}100%{transform:rotate(360deg) scale(1);}}
 @keyframes gtProfile{0%{transform:translateY(0);}25%{transform:translateY(-4px) scale(1.1);}50%{transform:translateY(0) scale(.95);}75%{transform:translateY(-2px);}100%{transform:none;}}
 @media (prefers-reduced-motion: reduce){ .gtIcon.on svg{animation:none !important;} }
+
+/* ---------- real liquid-glass controls (glasskit.js) ---------- */
+.toggleSwitch[data-lgk],#callAnsweringSaveBtn[data-lgk],#memoryAddBtn[data-lgk]{display:none !important;}
+.lgSw{flex:none; display:inline-flex; align-items:center;}
+.lgAct{margin-bottom:10px; display:flex; justify-content:center;}
+.lgAct > *{width:100%;}
+body.lgMoodOn #moodBtn,body.lgMoodOn #moodMenu{display:none !important;}
+.lgMood{display:inline-flex;}

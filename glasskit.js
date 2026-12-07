@@ -1,0 +1,110 @@
+/* Emysa's liquid-glass controls, all from the real bilalgursen/liquid-glass components (MIT, vendor/lg2.js + vendor/lg2.css):
+   GlassTabs (bottom nav), Switch (every toggle), GlassDropdownMenu (mood menu), GlassActionButton (Save buttons) and
+   GlassLayer (contact cards). They need React 19 and @ui-sdk/react, which the import map in index.html loads from esm.sh.
+   The app's own elements stay the source of truth and keep their handlers: every glass control mirrors one and clicks it.
+   If anything fails to load, the original controls simply stay. localStorage lg=off disables it. */
+(async () => {
+  try { if (localStorage.getItem('lg') === 'off') return; } catch (_) {}
+  const $ = (id) => document.getElementById(id);
+  const link = document.createElement('link'); link.rel = 'stylesheet'; link.href = 'vendor/lg2.css?v=2026-12-07.2'; document.head.appendChild(link);
+  let K;
+  try { await import('./vendor/lg2.js?v=2026-12-07.2'); K = window.LG2; } catch (err) { console.warn('[glasskit] could not load, keeping the regular controls', err); }
+  if (!K) return;
+  const isDark = () => document.documentElement.getAttribute('data-theme') === 'dark';
+  const part = (name, fn) => { try { fn(); } catch (err) { console.warn('[glasskit] ' + name, err); } };
+
+  // ---- bottom nav: GlassTabs ----
+  part('tabs', () => {
+    const bar = $('tabBar'); if (!bar) return;
+    const btns = () => [...bar.querySelectorAll('.tabBtn[data-tab]')];
+    const active = () => (bar.querySelector('.tabBtn.active') || {}).dataset?.tab || 'home';
+    let host = $('glassTabHost');
+    if (!host) { host = document.createElement('div'); host.id = 'glassTabHost'; bar.parentNode.insertBefore(host, bar.nextSibling); }
+    const mount = document.createElement('div'); host.appendChild(mount);
+    const tabs = K.mountTabs(mount, {
+      label: 'Main navigation', value: active(), size: 'lg',
+      options: btns().map((b) => ({ value: b.dataset.tab, label: b.getAttribute('aria-label') || b.dataset.tab, iconHtml: (b.querySelector('svg') || { outerHTML: '' }).outerHTML })),
+      onChange: (v) => { const r = bar.querySelector(`.tabBtn[data-tab="${v}"]`); if (r) r.click(); },
+    });
+    new MutationObserver(() => tabs.set(active())).observe(bar, { subtree: true, attributes: true, attributeFilter: ['class'] });
+    document.body.classList.add('glassNavOn');
+  });
+
+  // ---- toggles: Switch ----
+  const switches = [];
+  const mountSwitches = () => {
+    switches.splice(0).forEach((s) => { s.unmount(); s.host.remove(); s.orig.removeAttribute('data-lgk'); });
+    document.querySelectorAll('.toggleSwitch').forEach((orig) => part('switch', () => {
+      const row = orig.closest('[role="switch"]');                    // Argue row: its own click handler toggles it
+      const on = () => (row ? row.getAttribute('aria-checked') === 'true' : orig.classList.contains('on'));
+      const host = document.createElement('span'); host.className = 'lgSw';
+      host.addEventListener('click', (e) => e.stopPropagation());
+      host.addEventListener('pointerdown', (e) => { if (row) e.preventDefault(); });
+      orig.after(host);
+      const sw = K.mountSwitch(host, { checked: on(), label: '', theme: isDark() ? 'dark' : 'light', onChange: () => (row || orig).click() });
+      new MutationObserver(() => sw.set(on())).observe(row || orig, { attributes: true, attributeFilter: row ? ['aria-checked'] : ['class'] });
+      orig.setAttribute('data-lgk', '');
+      switches.push({ ...sw, host, orig });
+    }));
+  };
+  part('switches', mountSwitches);
+  new MutationObserver(() => part('switches', mountSwitches)).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+
+  // ---- mood menu: GlassDropdownMenu ----
+  part('mood', () => {
+    const float = $('moodFloat'); if (!float) return;
+    const items = () => [...document.querySelectorAll('#moodMenu .moodItem')].map((el) => ({ value: el.dataset.mood, label: el.querySelector('.moodName').textContent, sub: (el.querySelector('.moodSub') || {}).textContent || '' }));
+    const state = () => {
+      const cur = (document.querySelector('#moodMenu .moodItem[aria-checked="true"]') || {}).dataset?.mood || 'natural';
+      const list = items();
+      if (!$('moodArgueRow').hidden) list.splice(list.findIndex((i) => i.value === 'angry') + 1, 0, { value: '__argue', label: 'Argue', sub: $('moodArgueRow').getAttribute('aria-checked') === 'true' ? 'on' : 'off' });
+      return { label: $('moodBtnLabel').textContent, value: cur, items: list };
+    };
+    const host = document.createElement('span'); host.className = 'lgMood';
+    host.addEventListener('pointerdown', (e) => e.preventDefault()); // like the original chip: never blur the text box
+    float.appendChild(host);
+    const dd = K.mountDropdown(host, {
+      init: state(), over: 'center', from: 'bottom', ariaLabel: 'Call mood',
+      onSelect: (v) => { (v === '__argue' ? $('moodArgueRow') : document.querySelector(`#moodMenu .moodItem[data-mood="${v}"]`)).click(); },
+    });
+    const sync = () => dd.set(state());
+    new MutationObserver(sync).observe($('moodMenu'), { subtree: true, attributes: true, attributeFilter: ['aria-checked', 'hidden'] });
+    new MutationObserver(sync).observe($('moodBtnLabel'), { childList: true, characterData: true, subtree: true });
+    document.body.classList.add('lgMoodOn');
+  });
+
+  // ---- Save buttons: GlassActionButton ----
+  const settle = (btn, form) => new Promise((resolve, reject) => {
+    const t0 = Date.now();
+    const status = $(btn.id === 'callAnsweringSaveBtn' ? 'callAnsweringSaveStatus' : 'memoryAddStatus');
+    (async () => {
+      await new Promise((r) => setTimeout(r, 350));
+      while ((btn.disabled || btn.classList.contains('isLoading')) && Date.now() - t0 < 30000) await new Promise((r) => setTimeout(r, 120));
+      const msg = (status && status.textContent || '').trim();
+      if (/could not|error|failed/i.test(msg)) reject(new Error(msg)); else resolve();
+    })();
+  });
+  [['callAnsweringSaveBtn', 'Save', 'Saving', 'Saved'], ['memoryAddBtn', 'Save', 'Saving', 'Saved']].forEach(([id, label, pending, success]) => part('action ' + id, () => {
+    const orig = $(id); if (!orig) return;
+    const host = document.createElement('div'); host.className = 'lgAct';
+    host.addEventListener('click', (e) => e.stopPropagation());
+    orig.after(host);
+    K.mountAction(host, {
+      label, pending, success, error: 'Could not save. Tap to retry', sweep: false, material: 'tinted',
+      onAction: () => { const form = orig.form; if (form) form.requestSubmit(); else orig.click(); return settle(orig); },
+    });
+    orig.setAttribute('data-lgk', '');
+  }));
+
+  // ---- contact cards: GlassLayer ----
+  part('cards', () => {
+    const SEL = '#contactCallDialog .iosMenuGroup, .contactRow';
+    const seen = new WeakSet();
+    const scan = (root) => (root.querySelectorAll ? [...root.querySelectorAll(SEL), ...(root.matches && root.matches(SEL) ? [root] : [])] : []).forEach((el) => {
+      if (seen.has(el)) return; seen.add(el);
+      try { K.attachGlass(el, { material: 'clear' }); } catch (_) {}
+    });
+    scan(document.body);
+    new MutationObserver((m) => m.forEach((x) => x.addedNodes.forEach((n) => n.nodeType === 1 && scan(n)))).observe(document.body, { childList: true, subtree: true });
+  });
+})();
