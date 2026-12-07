@@ -6,12 +6,20 @@
 (async () => {
   try { if (localStorage.getItem('lg') === 'off') return; } catch (_) {}
   const $ = (id) => document.getElementById(id);
-  const link = document.createElement('link'); link.rel = 'stylesheet'; link.href = 'vendor/lg2.css?v=2026-12-08.1'; document.head.appendChild(link);
+  const link = document.createElement('link'); link.rel = 'stylesheet'; link.href = 'vendor/lg2.css?v=2026-12-08.2'; document.head.appendChild(link);
   let K;
-  try { await import('./vendor/lg2.js?v=2026-12-08.1'); K = window.LG2; } catch (err) { console.warn('[glasskit] could not load, keeping the regular controls', err); }
+  try { await import('./vendor/lg2.js?v=2026-12-08.2'); K = window.LG2; } catch (err) { console.warn('[glasskit] could not load, keeping the regular controls', err); }
   if (!K) return;
   const isDark = () => document.documentElement.getAttribute('data-theme') === 'dark';
   const part = (name, fn) => { try { fn(); } catch (err) { console.warn('[glasskit] ' + name, err); } };
+
+  // <use href> icons are copied as inline paths: iOS Safari can drop a <use> shadow tree once it is animated or re-parented.
+  const inlineIcon = (b) => {
+    const svg = b.querySelector('svg'); if (!svg) return '';
+    const use = svg.querySelector('use'); const ref = use && (use.getAttribute('href') || '').replace('#', '');
+    const sym = ref && document.getElementById(ref);
+    return sym ? '<svg class="ic" viewBox="' + (sym.getAttribute('viewBox') || '0 0 24 24') + '" fill="none">' + sym.innerHTML + '</svg>' : svg.outerHTML;
+  };
 
   // ---- bottom nav: GlassTabs ----
   part('tabs', () => {
@@ -22,8 +30,8 @@
     if (!host) { host = document.createElement('div'); host.id = 'glassTabHost'; bar.parentNode.insertBefore(host, bar.nextSibling); }
     const mount = document.createElement('div'); host.appendChild(mount);
     const tabs = K.mountTabs(mount, {
-      label: 'Main navigation', value: active(), size: 'md',
-      options: btns().map((b) => ({ value: b.dataset.tab, label: b.getAttribute('aria-label') || b.dataset.tab, iconHtml: (b.querySelector('svg') || { outerHTML: '' }).outerHTML })),
+      label: 'Main navigation', value: active(), size: 'lg',
+      options: btns().map((b) => ({ value: b.dataset.tab, label: b.getAttribute('aria-label') || b.dataset.tab, iconHtml: inlineIcon(b) })),
       onChange: (v) => { const r = bar.querySelector(`.tabBtn[data-tab="${v}"]`); if (r) r.click(); },
     });
     new MutationObserver(() => tabs.set(active())).observe(bar, { subtree: true, attributes: true, attributeFilter: ['class'] });
@@ -96,13 +104,25 @@
     orig.setAttribute('data-lgk', '');
   }));
 
-  // ---- contact cards: GlassLayer ----
-  part('cards', () => {
-    const SEL = '#contactCallDialog .iosMenuGroup, .contactRow';
+  // ---- cards and buttons: their GlassLayer (clear = frosted glass, tinted = takes the element's own colour) ----
+  part('glass', () => {
+    const RULES = [
+      ['.contactRow, #contactCallDialog .iosMenuGroup, .pgRow, .dashBalance', 'clear'],
+      ['.stBtn, .callDetailDone, .dialogHeader button[data-dismiss], .callCardBtn, .pgBtn, .dashAddBtn, .dashIconBtn', 'tinted'],
+    ];
+    const SEL = RULES.map((r) => r[0]).join(',');
+    const matType = (el) => (RULES.find((r) => el.matches(r[0])) || [0, 'clear'])[1];
+    let count = 0; const MAX = 60;
+    const io = new IntersectionObserver((entries) => entries.forEach((e) => {
+      if (!e.isIntersecting || e.target.offsetWidth < 24 || e.target.offsetHeight < 24) return;
+      io.unobserve(e.target);
+      if (count >= MAX) return;
+      count++;
+      try { K.attachGlass(e.target, { material: matType(e.target) }); } catch (_) { count--; }
+    }), { rootMargin: '80px' });
     const seen = new WeakSet();
     const scan = (root) => (root.querySelectorAll ? [...root.querySelectorAll(SEL), ...(root.matches && root.matches(SEL) ? [root] : [])] : []).forEach((el) => {
-      if (seen.has(el)) return; seen.add(el);
-      try { K.attachGlass(el, { material: 'clear' }); } catch (_) {}
+      if (seen.has(el) || el.closest('#glassTabHost')) return; seen.add(el); io.observe(el);
     });
     scan(document.body);
     new MutationObserver((m) => m.forEach((x) => x.addedNodes.forEach((n) => n.nodeType === 1 && scan(n)))).observe(document.body, { childList: true, subtree: true });

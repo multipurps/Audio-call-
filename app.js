@@ -7235,6 +7235,8 @@ async function startPlayground(kind, brief = '') {
   if (!$('videoCallScreen').classList.contains('hidden')) return;
   // Ask for the microphone (and camera) FIRST, straight from the tap: iOS only shows the permission prompt inside the user gesture,
   // and it is lost after any await, which is why the prompt never appeared before.
+  // Earlier ringing/ready sounds leave iOS in the 'playback' audio category, which refuses capture ("AudioSession category is not compatible with audio capture").
+  try { if (navigator.audioSession) navigator.audioSession.type = 'play-and-record'; } catch {}
   try {
     pgMic = await navigator.mediaDevices.getUserMedia(kind === 'swap' ? { audio: true, video: true } : { audio: true });
     if (kind === 'swap') { pgMic.getTracks().forEach((t) => t.stop()); pgMic = null; }
