@@ -1639,3 +1639,5 @@ body.glassNavOn #tabScrim{display:none;}
 .lgAct > *{width:100%;}
 body.lgMoodOn #moodBtn,body.lgMoodOn #moodMenu{display:none !important;}
 .lgMood{display:inline-flex;}
+#glassTabHost{max-width:calc(100% - 28px);}
+#glassTabHost > div{display:flex;}

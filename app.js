@@ -7233,7 +7233,17 @@ function endPlayground() {
 }
 async function startPlayground(kind, brief = '') {
   if (!$('videoCallScreen').classList.contains('hidden')) return;
+  // Ask for the microphone (and camera) FIRST, straight from the tap: iOS only shows the permission prompt inside the user gesture,
+  // and it is lost after any await, which is why the prompt never appeared before.
+  try {
+    pgMic = await navigator.mediaDevices.getUserMedia(kind === 'swap' ? { audio: true, video: true } : { audio: true });
+    if (kind === 'swap') { pgMic.getTracks().forEach((t) => t.stop()); pgMic = null; }
+  } catch (err) {
+    const denied = err && (err.name === 'NotAllowedError' || err.name === 'SecurityError');
+    return showNotice({ kind: 'error', title: 'Playground', message: denied ? 'Microphone' + (kind === 'swap' ? ' and camera' : '') + ' access is blocked. Turn it on for Emysa in your phone Settings, then try again.' : 'Could not open the microphone' + (kind === 'swap' ? ' or camera' : '') + ': ' + ((err && err.message) || 'unknown error') });
+  }
   const st = await pgCall({ op: 'start', kind });
+  if (!st.ok && pgMic) { pgMic.getTracks().forEach((t) => t.stop()); pgMic = null; }
   if (!st.ok || !st.id) {
     if (st.code === 'no-minutes') { try { openAddTime?.(); } catch (_) {} }
     return showNotice({ kind: 'error', title: 'Playground', message: st.error || 'Playground could not start.' });
@@ -7253,8 +7263,7 @@ async function startPlayground(kind, brief = '') {
     return true;
   };
   if (kind === 'swap') { await openLiveSwap({ contactName: 'Playground' }); await markConnected(); return; }
-  try { pgMic = await navigator.mediaDevices.getUserMedia({ audio: true }); }
-  catch (_) { closeVideoCall(); endPlayground(); return showNotice({ kind: 'error', title: 'Playground', message: 'Allow the microphone for this app, then try again.' }); }
+  if (!pgMic) { closeVideoCall(); endPlayground(); return showNotice({ kind: 'error', title: 'Playground', message: 'Microphone is not available. Try again.' }); }
   const say = brief.trim();
   await openVideoCall({
     contactName: 'My avatar', calleeInput: pgMic, playground: true,

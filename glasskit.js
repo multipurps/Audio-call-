@@ -6,9 +6,9 @@
 (async () => {
   try { if (localStorage.getItem('lg') === 'off') return; } catch (_) {}
   const $ = (id) => document.getElementById(id);
-  const link = document.createElement('link'); link.rel = 'stylesheet'; link.href = 'vendor/lg2.css?v=2026-12-07.2'; document.head.appendChild(link);
+  const link = document.createElement('link'); link.rel = 'stylesheet'; link.href = 'vendor/lg2.css?v=2026-12-08.1'; document.head.appendChild(link);
   let K;
-  try { await import('./vendor/lg2.js?v=2026-12-07.2'); K = window.LG2; } catch (err) { console.warn('[glasskit] could not load, keeping the regular controls', err); }
+  try { await import('./vendor/lg2.js?v=2026-12-08.1'); K = window.LG2; } catch (err) { console.warn('[glasskit] could not load, keeping the regular controls', err); }
   if (!K) return;
   const isDark = () => document.documentElement.getAttribute('data-theme') === 'dark';
   const part = (name, fn) => { try { fn(); } catch (err) { console.warn('[glasskit] ' + name, err); } };
@@ -22,7 +22,7 @@
     if (!host) { host = document.createElement('div'); host.id = 'glassTabHost'; bar.parentNode.insertBefore(host, bar.nextSibling); }
     const mount = document.createElement('div'); host.appendChild(mount);
     const tabs = K.mountTabs(mount, {
-      label: 'Main navigation', value: active(), size: 'lg',
+      label: 'Main navigation', value: active(), size: 'md',
       options: btns().map((b) => ({ value: b.dataset.tab, label: b.getAttribute('aria-label') || b.dataset.tab, iconHtml: (b.querySelector('svg') || { outerHTML: '' }).outerHTML })),
       onChange: (v) => { const r = bar.querySelector(`.tabBtn[data-tab="${v}"]`); if (r) r.click(); },
     });
@@ -64,7 +64,7 @@
     host.addEventListener('pointerdown', (e) => e.preventDefault()); // like the original chip: never blur the text box
     float.appendChild(host);
     const dd = K.mountDropdown(host, {
-      init: state(), over: 'center', from: 'bottom', ariaLabel: 'Call mood',
+      init: state(), over: 'edge', from: 'bottom', ariaLabel: 'Call mood',
       onSelect: (v) => { (v === '__argue' ? $('moodArgueRow') : document.querySelector(`#moodMenu .moodItem[data-mood="${v}"]`)).click(); },
     });
     const sync = () => dd.set(state());
