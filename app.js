@@ -3701,6 +3701,8 @@ function renderCallsList(calls) {
     const name = c.contact_name || latest.to_number;
     const el = document.createElement('div');
     el.className = 'recentRow';
+    // Colour by how the latest call went: green = talked, red = failed / not reached, yellow = in progress or short / unclear.
+    el.dataset.cs = LIVE_CALL.includes(latest.status) ? 'live' : (latest.status === 'completed' ? (callTalked(latest) ? 'ok' : 'warn') : (latest.status === 'failed' || /busy|no.?answer|cancel|reject|declin/i.test(String(latest.status)) ? 'bad' : 'warn'));
 
     // A muted, per-person gradient (hashed from their name/number) rather
     // than the flat theme-accent color, which looked identical for every

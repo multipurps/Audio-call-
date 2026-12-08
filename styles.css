@@ -1645,3 +1645,12 @@ body.lgMoodOn #moodBtn,body.lgMoodOn #moodMenu{display:none !important;}
 .callCardBtn{background:rgba(10,132,255,.88); color:#fff;} .callCardBtn .ic{color:#fff;}
 .pgRow{background:rgba(10,132,255,.22); border-color:rgba(120,180,255,.35);}
 .pgBtn{background:rgba(10,132,255,.85); color:#fff; border-color:rgba(255,255,255,.25);}
+/* Recent calls: tinted liquid-glass cards, coloured by outcome */
+#screen-recent .recentRow{border-radius:22px; padding:12px 14px; margin-bottom:10px; border-bottom:none; background:rgba(var(--fg-rgb),.08);}
+#screen-recent .recentRow[data-cs="ok"]{background:rgba(48,209,88,.26);}
+#screen-recent .recentRow[data-cs="bad"]{background:rgba(255,69,58,.28);}
+#screen-recent .recentRow[data-cs="warn"],#screen-recent .recentRow[data-cs="live"]{background:rgba(255,204,0,.28);}
+/* mood chip: blue glass; no stray focus frame around the glass menu */
+.lgMood [data-glass-host]{background:rgba(10,132,255,.85) !important; color:#fff !important; border-color:rgba(255,255,255,.28) !important;}
+[data-glass-popup],[data-glass-popup]:focus,[data-glass-popup]:focus-visible,[data-glass-popup] *:focus,[data-glass-popup] *:focus-visible,.lgMood *:focus,.lgMood *:focus-visible,[data-glass-host]:focus-visible{outline:none !important; box-shadow:none;}
+div:has(> [data-glass-popup]){outline:none !important; border:0 !important;}
