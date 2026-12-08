@@ -6,9 +6,9 @@
 (async () => {
   try { if (localStorage.getItem('lg') === 'off') return; } catch (_) {}
   const $ = (id) => document.getElementById(id);
-  const link = document.createElement('link'); link.rel = 'stylesheet'; link.href = 'vendor/lg2.css?v=2026-12-08.2'; document.head.appendChild(link);
+  const link = document.createElement('link'); link.rel = 'stylesheet'; link.href = 'vendor/lg2.css?v=2026-12-08.3'; document.head.appendChild(link);
   let K;
-  try { await import('./vendor/lg2.js?v=2026-12-08.2'); K = window.LG2; } catch (err) { console.warn('[glasskit] could not load, keeping the regular controls', err); }
+  try { await import('./vendor/lg2.js?v=2026-12-08.3'); K = window.LG2; } catch (err) { console.warn('[glasskit] could not load, keeping the regular controls', err); }
   if (!K) return;
   const isDark = () => document.documentElement.getAttribute('data-theme') === 'dark';
   const part = (name, fn) => { try { fn(); } catch (err) { console.warn('[glasskit] ' + name, err); } };
@@ -107,7 +107,8 @@
   // ---- cards and buttons: their GlassLayer (clear = frosted glass, tinted = takes the element's own colour) ----
   part('glass', () => {
     const RULES = [
-      ['.contactRow, #contactCallDialog .iosMenuGroup, .pgRow, .dashBalance', 'clear'],
+      ['.dashBalance', 'clear'],
+      ['.pgRow', 'tinted'],
       ['.stBtn, .callDetailDone, .dialogHeader button[data-dismiss], .callCardBtn, .pgBtn, .dashAddBtn, .dashIconBtn', 'tinted'],
     ];
     const SEL = RULES.map((r) => r[0]).join(',');

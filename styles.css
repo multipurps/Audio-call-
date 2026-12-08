@@ -1641,3 +1641,7 @@ body.lgMoodOn #moodBtn,body.lgMoodOn #moodMenu{display:none !important;}
 .lgMood{display:inline-flex;}
 #glassTabHost{max-width:calc(100% - 28px);}
 #glassTabHost > div{display:flex;}
+/* blue glass: Start call buttons and the Playground card (tinted glass takes the element's own colour) */
+.callCardBtn{background:rgba(10,132,255,.88); color:#fff;} .callCardBtn .ic{color:#fff;}
+.pgRow{background:rgba(10,132,255,.22); border-color:rgba(120,180,255,.35);}
+.pgBtn{background:rgba(10,132,255,.85); color:#fff; border-color:rgba(255,255,255,.25);}
