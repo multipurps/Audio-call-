@@ -1667,4 +1667,3 @@ div:has(> [data-glass-popup]){outline:none !important; border:0 !important;}
 .lgMood button,.lgMood [aria-haspopup]{background:transparent !important; color:#fff !important; min-width:11rem; justify-content:center; box-shadow:0 0 0 1.5px rgba(10,132,255,.95), 0 0 14px rgba(10,132,255,.55);}
 .lgMood [aria-expanded="true"]{box-shadow:none !important;}
 /* Purchase credit button: green */
-#addTimeBuy[data-lgk] + .lgAct button{background:#30d158 !important; color:#05230f !important;}
