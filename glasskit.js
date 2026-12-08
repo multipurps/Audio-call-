@@ -6,9 +6,9 @@
 (async () => {
   try { if (localStorage.getItem('lg') === 'off') return; } catch (_) {}
   const $ = (id) => document.getElementById(id);
-  const link = document.createElement('link'); link.rel = 'stylesheet'; link.href = 'vendor/lg2.css?v=2026-12-08.4'; document.head.appendChild(link);
+  const link = document.createElement('link'); link.rel = 'stylesheet'; link.href = 'vendor/lg2.css?v=2026-12-08.5'; document.head.appendChild(link);
   let K;
-  try { await import('./vendor/lg2.js?v=2026-12-08.4'); K = window.LG2; } catch (err) { console.warn('[glasskit] could not load, keeping the regular controls', err); }
+  try { await import('./vendor/lg2.js?v=2026-12-08.5'); K = window.LG2; } catch (err) { console.warn('[glasskit] could not load, keeping the regular controls', err); }
   if (!K) return;
   const isDark = () => document.documentElement.getAttribute('data-theme') === 'dark';
   const part = (name, fn) => { try { fn(); } catch (err) { console.warn('[glasskit] ' + name, err); } };
@@ -81,35 +81,44 @@
     document.body.classList.add('lgMoodOn');
   });
 
-  // ---- Save buttons: GlassActionButton ----
-  const settle = (btn, form) => new Promise((resolve, reject) => {
-    const t0 = Date.now();
-    const status = $(btn.id === 'callAnsweringSaveBtn' ? 'callAnsweringSaveStatus' : 'memoryAddStatus');
+  // ---- Save / Purchase buttons: GlassActionButton ----
+  const GREEN = ['#009646', '#35ba00', '#8ceb5a', '#c4ff78'];
+  const ACTIONS = [
+    // [button id, status id, pending, success, sweep wave]
+    ['callAnsweringSaveBtn', 'callAnsweringSaveStatus', 'Saving', 'Saved', null],
+    ['memoryAddBtn', 'memoryAddStatus', 'Saving', 'Saved', null],
+    ['addTimeBuy', 'addTimeStatus', 'Opening checkout', 'Ready', { from: 'center', colors: GREEN, change: () => {} }],
+    ['premiumBuy', 'premiumStatus', 'Opening checkout', 'Ready', { from: 'center', colors: GREEN, change: () => {} }],
+  ];
+  const settle = (btn, statusId) => new Promise((resolve, reject) => {
+    const t0 = Date.now(); const status = $(statusId);
     (async () => {
       await new Promise((r) => setTimeout(r, 350));
       while ((btn.disabled || btn.classList.contains('isLoading')) && Date.now() - t0 < 30000) await new Promise((r) => setTimeout(r, 120));
       const msg = (status && status.textContent || '').trim();
-      if (/could not|error|failed/i.test(msg)) reject(new Error(msg)); else resolve();
+      if (/could not|couldn't|error|failed|try again/i.test(msg)) reject(new Error(msg)); else resolve();
     })();
   });
-  [['callAnsweringSaveBtn', 'Save', 'Saving', 'Saved'], ['memoryAddBtn', 'Save', 'Saving', 'Saved']].forEach(([id, label, pending, success]) => part('action ' + id, () => {
+  ACTIONS.forEach(([id, statusId, pending, success, sweep]) => part('action ' + id, () => {
     const orig = $(id); if (!orig) return;
     const host = document.createElement('div'); host.className = 'lgAct';
     host.addEventListener('click', (e) => e.stopPropagation());
     orig.after(host);
-    K.mountAction(host, {
-      label, pending, success, error: 'Could not save. Tap to retry', sweep: false, material: 'tinted',
-      onAction: () => { const form = orig.form; if (form) form.requestSubmit(); else orig.click(); return settle(orig); },
+    const labelOf = () => (orig.textContent || '').trim() || 'Save';
+    const act = K.mountAction(host, {
+      label: labelOf(), pending, success, error: 'Try again', sweep: sweep || undefined, material: 'tinted', size: sweep ? 'lg' : undefined,
+      onAction: () => { const form = orig.form; if (orig.disabled) return Promise.reject(new Error('disabled')); if (form && orig.type === 'submit') form.requestSubmit(); else orig.click(); return settle(orig, statusId); },
     });
+    const sync = () => { act.set({ label: labelOf(), disabled: orig.disabled }); host.hidden = orig.classList.contains('hidden'); };
+    new MutationObserver(sync).observe(orig, { attributes: true, attributeFilter: ['disabled', 'class'], childList: true, characterData: true, subtree: true });
+    sync();
     orig.setAttribute('data-lgk', '');
   }));
 
   // ---- cards and buttons: their GlassLayer (clear = frosted glass, tinted = takes the element's own colour) ----
   part('glass', () => {
     const RULES = [
-      ['.dashBalance', 'clear'],
-      ['.recentRow', 'tinted'],
-      ['.pgRow', 'tinted'],
+            ['.pgRow, .dashPerson', 'tinted'],
       ['.stBtn, .callDetailDone, .dialogHeader button[data-dismiss], .callCardBtn, .pgBtn, .dashAddBtn, .dashIconBtn', 'tinted'],
     ];
     const SEL = RULES.map((r) => r[0]).join(',');

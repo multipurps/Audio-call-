@@ -1633,7 +1633,7 @@ body.glassNavOn #tabScrim{display:none;}
 @media (prefers-reduced-motion: reduce){ .gtIcon.on svg{animation:none !important;} }
 
 /* ---------- real liquid-glass controls (glasskit.js) ---------- */
-.toggleSwitch[data-lgk],#callAnsweringSaveBtn[data-lgk],#memoryAddBtn[data-lgk]{display:none !important;}
+.toggleSwitch[data-lgk],#callAnsweringSaveBtn[data-lgk],#memoryAddBtn[data-lgk],#addTimeBuy[data-lgk],#premiumBuy[data-lgk]{display:none !important;}
 .lgSw{flex:none; display:inline-flex; align-items:center;}
 .lgAct{margin-bottom:10px; display:flex; justify-content:center;}
 .lgAct > *{width:100%;}
@@ -1645,12 +1645,22 @@ body.lgMoodOn #moodBtn,body.lgMoodOn #moodMenu{display:none !important;}
 .callCardBtn{background:rgba(10,132,255,.88); color:#fff;} .callCardBtn .ic{color:#fff;}
 .pgRow{background:rgba(10,132,255,.22); border-color:rgba(120,180,255,.35);}
 .pgBtn{background:rgba(10,132,255,.85); color:#fff; border-color:rgba(255,255,255,.25);}
-/* Recent calls: tinted liquid-glass cards, coloured by outcome */
-#screen-recent .recentRow{border-radius:22px; padding:12px 14px; margin-bottom:10px; border-bottom:none; background:rgba(var(--fg-rgb),.08);}
-#screen-recent .recentRow[data-cs="ok"]{background:rgba(48,209,88,.26);}
-#screen-recent .recentRow[data-cs="bad"]{background:rgba(255,69,58,.28);}
-#screen-recent .recentRow[data-cs="warn"],#screen-recent .recentRow[data-cs="live"]{background:rgba(255,204,0,.28);}
 /* mood chip: blue glass; no stray focus frame around the glass menu */
 .lgMood [data-glass-host]{background:rgba(10,132,255,.85) !important; color:#fff !important; border-color:rgba(255,255,255,.28) !important;}
 [data-glass-popup],[data-glass-popup]:focus,[data-glass-popup]:focus-visible,[data-glass-popup] *:focus,[data-glass-popup] *:focus-visible,.lgMood *:focus,.lgMood *:focus-visible,[data-glass-host]:focus-visible{outline:none !important; box-shadow:none;}
 div:has(> [data-glass-popup]){outline:none !important; border:0 !important;}
+
+/* Home 'Recent' people: tinted glass cards by last-call outcome */
+.dashPerson{padding:12px 4px 10px; border-radius:22px; background:rgba(var(--fg-rgb),.08);}
+.dashPerson[data-cs="ok"]{background:rgba(48,209,88,.28);}
+.dashPerson[data-cs="bad"]{background:rgba(255,69,58,.30);}
+.dashPerson[data-cs="warn"]{background:rgba(255,204,0,.30);}
+/* Add credits: red glass (only this button) */
+.dashAddBtn{background:rgba(255,69,58,.88) !important; color:#fff !important; border-color:rgba(255,255,255,.25) !important;}
+.dashAddBtn .ic,.dashAddBtn svg{color:#fff !important;}
+/* bottom nav icons: blue (icons only) */
+#glassTabHost .gtIcon{color:#0a84ff;}
+#glassTabHost .gtIcon svg{color:#0a84ff;}
+/* mood chip, as wide as the menu so the menu unfolds exactly over it */
+.lgMood button,.lgMood [aria-haspopup]{background:rgba(10,132,255,.88) !important; color:#fff !important; min-width:11rem; justify-content:center;}
+.lgAct button[data-lgbuy]{min-width:0;}

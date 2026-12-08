@@ -3701,8 +3701,6 @@ function renderCallsList(calls) {
     const name = c.contact_name || latest.to_number;
     const el = document.createElement('div');
     el.className = 'recentRow';
-    // Colour by how the latest call went: green = talked, red = failed / not reached, yellow = in progress or short / unclear.
-    el.dataset.cs = LIVE_CALL.includes(latest.status) ? 'live' : (latest.status === 'completed' ? (callTalked(latest) ? 'ok' : 'warn') : (latest.status === 'failed' || /busy|no.?answer|cancel|reject|declin/i.test(String(latest.status)) ? 'bad' : 'warn'));
 
     // A muted, per-person gradient (hashed from their name/number) rather
     // than the flat theme-accent color, which looked identical for every
@@ -4384,10 +4382,11 @@ async function loadHomePeople() {
 // first, then the rest alphabetically; four fit the row.
 function renderHomePeople(contacts, calls) {
   const lastCall = new Map();
+  const lastStatus = new Map();
   for (const call of calls) {
     if (!call.contact_id || call.call_kind === 'emysa') continue;
     const prev = lastCall.get(call.contact_id);
-    if (!prev || call.created_at > prev) lastCall.set(call.contact_id, call.created_at);
+    if (!prev || call.created_at > prev) { lastCall.set(call.contact_id, call.created_at); lastStatus.set(call.contact_id, call); }
   }
   const ordered = [...contacts].sort((a, b) => {
     const la = lastCall.get(a.id) || '';
@@ -4407,6 +4406,9 @@ function renderHomePeople(contacts, calls) {
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'dashPerson';
+    // Glass card tint by how the last call with them went: green talked, red failed/not reached, yellow other, plain = no calls yet.
+    const lc = lastStatus.get(c.id);
+    if (lc) btn.dataset.cs = LIVE_CALL.includes(lc.status) ? 'warn' : (lc.status === 'completed' ? (callTalked(lc) ? 'ok' : 'warn') : (lc.status === 'failed' || /busy|no.?answer|cancel|reject|declin/i.test(String(lc.status)) ? 'bad' : 'warn'));
     btn.setAttribute('aria-label', `Call ${c.name}`);
     const avatar = document.createElement('span');
     avatar.className = 'dashAvatar';
