@@ -1646,21 +1646,25 @@ body.lgMoodOn #moodBtn,body.lgMoodOn #moodMenu{display:none !important;}
 .pgRow{background:rgba(10,132,255,.22); border-color:rgba(120,180,255,.35);}
 .pgBtn{background:rgba(10,132,255,.85); color:#fff; border-color:rgba(255,255,255,.25);}
 /* mood chip: blue glass; no stray focus frame around the glass menu */
-.lgMood [data-glass-host]{background:rgba(10,132,255,.85) !important; color:#fff !important; border-color:rgba(255,255,255,.28) !important;}
 [data-glass-popup],[data-glass-popup]:focus,[data-glass-popup]:focus-visible,[data-glass-popup] *:focus,[data-glass-popup] *:focus-visible,.lgMood *:focus,.lgMood *:focus-visible,[data-glass-host]:focus-visible{outline:none !important; box-shadow:none;}
 div:has(> [data-glass-popup]){outline:none !important; border:0 !important;}
 
-/* Home 'Recent' people: tinted glass cards by last-call outcome */
-.dashPerson{padding:12px 4px 10px; border-radius:22px; background:rgba(var(--fg-rgb),.08);}
-.dashPerson[data-cs="ok"]{background:rgba(48,209,88,.28);}
-.dashPerson[data-cs="bad"]{background:rgba(255,69,58,.30);}
-.dashPerson[data-cs="warn"]{background:rgba(255,204,0,.30);}
+/* Home 'Recent' people: only the initial is glass, tinted by the last call's outcome */
+.dashPerson[data-cs="ok"] .dashAvatar{background:rgba(48,209,88,.55);}
+.dashPerson[data-cs="bad"] .dashAvatar{background:rgba(255,69,58,.55);}
+.dashPerson[data-cs="warn"] .dashAvatar{background:rgba(255,204,0,.55);}
+.dashAvatar{position:relative;}
 /* Add credits: red glass (only this button) */
 .dashAddBtn{background:rgba(255,69,58,.88) !important; color:#fff !important; border-color:rgba(255,255,255,.25) !important;}
 .dashAddBtn .ic,.dashAddBtn svg{color:#fff !important;}
 /* bottom nav icons: blue (icons only) */
 #glassTabHost .gtIcon{color:#0a84ff;}
 #glassTabHost .gtIcon svg{color:#0a84ff;}
-/* mood chip, as wide as the menu so the menu unfolds exactly over it */
-.lgMood button,.lgMood [aria-haspopup]{background:rgba(10,132,255,.88) !important; color:#fff !important; min-width:11rem; justify-content:center;}
-.lgAct button[data-lgbuy]{min-width:0;}
+/* mood chip: its own background must not show (it is what read as a second frame under the open menu); blue comes from a pill behind the glass */
+.lgMood{position:relative; display:inline-flex; isolation:isolate;}
+.lgMood::before{content:''; position:absolute; inset:0; border-radius:999px; background:rgba(10,132,255,.9); z-index:-1; transition:opacity .15s;}
+.lgMood:has([aria-expanded="true"])::before{opacity:0;}
+.lgMood button,.lgMood [aria-haspopup]{background:transparent !important; color:#fff !important; min-width:11rem; justify-content:center; box-shadow:0 0 0 1.5px rgba(10,132,255,.95), 0 0 14px rgba(10,132,255,.55);}
+.lgMood [aria-expanded="true"]{box-shadow:none !important;}
+/* Purchase credit button: green */
+#addTimeBuy[data-lgk] + .lgAct button{background:#30d158 !important; color:#05230f !important;}
