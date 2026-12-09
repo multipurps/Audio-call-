@@ -6,9 +6,9 @@
 (async () => {
   try { if (localStorage.getItem('lg') === 'off') return; } catch (_) {}
   const $ = (id) => document.getElementById(id);
-  const link = document.createElement('link'); link.rel = 'stylesheet'; link.href = 'vendor/lg2.css?v=2026-12-08.7'; document.head.appendChild(link);
+  const link = document.createElement('link'); link.rel = 'stylesheet'; link.href = 'vendor/lg2.css?v=2026-12-09.1'; document.head.appendChild(link);
   let K;
-  try { await import('./vendor/lg2.js?v=2026-12-08.7'); K = window.LG2; } catch (err) { console.warn('[glasskit] could not load, keeping the regular controls', err); }
+  try { await import('./vendor/lg2.js?v=2026-12-09.1'); K = window.LG2; } catch (err) { console.warn('[glasskit] could not load, keeping the regular controls', err); }
   if (!K) return;
   const isDark = () => document.documentElement.getAttribute('data-theme') === 'dark';
   const part = (name, fn) => { try { fn(); } catch (err) { console.warn('[glasskit] ' + name, err); } };
@@ -36,6 +36,23 @@
     });
     new MutationObserver(() => tabs.set(active())).observe(bar, { subtree: true, attributes: true, attributeFilter: ['class'] });
     document.body.classList.add('glassNavOn');
+  });
+
+  // ---- voice type (Standard / Custom): GlassTabs ----
+  part('voicetabs', () => {
+    const group = $('voiceTypeGroup'); if (!group) return;
+    const btns = () => [...group.querySelectorAll('.segmentedBtn[data-vtype]')];
+    const active = () => (group.querySelector('.segmentedBtn.active') || btns()[0]).dataset.vtype;
+    const host = document.createElement('div'); host.className = 'lgSeg';
+    const mount = document.createElement('div'); host.appendChild(mount);
+    group.after(host);
+    const tabs = K.mountTabs(mount, {
+      label: 'Voice type', value: active(), size: 'lg', allLabels: true,
+      options: btns().map((b) => ({ value: b.dataset.vtype, label: b.textContent.trim() })),
+      onChange: (v) => { const r = group.querySelector(`.segmentedBtn[data-vtype="${v}"]`); if (r) r.click(); },
+    });
+    new MutationObserver(() => tabs.set(active())).observe(group, { subtree: true, attributes: true, attributeFilter: ['class'] });
+    group.setAttribute('data-lgk', '');
   });
 
   // ---- toggles: Switch ----
