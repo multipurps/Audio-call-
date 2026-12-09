@@ -1665,3 +1665,29 @@ body.glassNavOn #tabScrim{display:none;}
 .gkSeg{display:flex; justify-content:center; margin-bottom:10px;}
 .gkStep{display:flex; justify-content:center;}
 .gkMood{display:inline-flex;}
+
+/* ---------- liquid-glass voice recorder (voicerec.js) ---------- */
+#recordVoiceBtn[data-vr]{display:none !important;}
+#voiceCloneSection:has(#recordVoiceBtn[data-vr]){grid-template-columns:1fr;}
+.vrStage{position:relative; isolation:isolate; display:flex; align-items:center; justify-content:center; height:150px; margin:6px 0 12px; border-radius:28px; overflow:hidden; background:radial-gradient(120% 120% at 20% 0%,#3d7bff 0%,#2a4fd6 45%,#1d2f8f 100%);}
+.vrOrb{position:absolute; z-index:-1; border-radius:50%; background:radial-gradient(circle at 35% 30%,rgba(255,255,255,.55),rgba(140,190,255,.35) 55%,rgba(80,130,255,.0) 72%); filter:blur(6px);}
+.vrOrb.o1{width:90px;height:90px;left:6%;top:-20px;} .vrOrb.o2{width:60px;height:60px;left:30%;bottom:-14px;opacity:.8;} .vrOrb.o3{width:110px;height:110px;right:4%;top:18px;opacity:.9;} .vrOrb.o4{width:44px;height:44px;right:34%;top:10px;opacity:.7;}
+.vrCap{position:relative; display:flex; align-items:center; justify-content:space-between; width:76px; height:76px; border-radius:38px; color:#fff; --c:0; --s:1; will-change:transform,width,height; touch-action:none; user-select:none; -webkit-user-select:none;
+  background:linear-gradient(180deg,rgba(255,255,255,.22),rgba(255,255,255,.06)); box-shadow:inset 0 1.5px 1px rgba(255,255,255,.75), inset 0 -2px 3px rgba(255,255,255,.25), 0 0 0 1px rgba(255,255,255,.28), 0 14px 34px rgba(8,20,80,.45);
+  -webkit-backdrop-filter:blur(10px) saturate(1.5); backdrop-filter:blur(10px) saturate(1.5); overflow:hidden;}
+.vrCap.vrReal{-webkit-backdrop-filter:none; backdrop-filter:none; overflow:visible;}
+.vrCap > *{position:relative; z-index:2;}
+.vrGlow{position:absolute !important; inset:0; z-index:1 !important; overflow:hidden; border-radius:inherit; pointer-events:none; opacity:var(--c); mix-blend-mode:screen;}
+.vrGlow i{position:absolute; width:46%; height:150%; top:-25%; border-radius:50%; filter:blur(22px); opacity:0;}
+.vrGlow .g1{left:-4%; background:#ff4f9a;} .vrGlow .g2{left:27%; background:#8b5cf6;} .vrGlow .g3{right:-4%; background:#ff9f43;}
+.vrBtn{border:0; padding:0; font:inherit; color:inherit; cursor:pointer; -webkit-tap-highlight-color:transparent; display:grid; place-items:center; border-radius:50%; background:linear-gradient(180deg,rgba(255,255,255,.3),rgba(255,255,255,.08)); box-shadow:inset 0 1.5px 1px rgba(255,255,255,.8), 0 0 0 1px rgba(255,255,255,.3), 0 6px 14px rgba(8,20,80,.35);}
+.vrStart{position:absolute !important; left:50%; top:50%; width:56px; height:56px; margin:-28px 0 0 -28px; opacity:var(--s); pointer-events:auto;}
+.vrCap.isRec .vrStart{pointer-events:none;}
+.vrMic{margin-left:26px; opacity:var(--c); transform:scale(calc(.6 + var(--c)*.4)); display:grid; place-items:center;}
+.vrTime{flex:1; white-space:nowrap; overflow:hidden; text-align:center; font:600 40px/1 -apple-system,'SF Pro Rounded',system-ui,sans-serif; font-variant-numeric:tabular-nums; letter-spacing:.5px; opacity:var(--c); text-shadow:0 1px 8px rgba(0,0,0,.25);}
+.vrTime span{display:inline-block; min-width:.58em;}
+.vrStop{width:64px; height:64px; margin-right:16px; opacity:var(--c); pointer-events:none;}
+.vrCap.isRec .vrStop{pointer-events:auto;}
+.vrStop b{width:22px; height:22px; border-radius:6px; background:#fff; box-shadow:0 1px 6px rgba(0,0,0,.25);}
+.vrCap.isBusy{opacity:.55; pointer-events:none;}
+@media (prefers-reduced-motion:reduce){.vrCap{will-change:auto;}}

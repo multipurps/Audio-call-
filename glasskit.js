@@ -6,9 +6,9 @@
 (async () => {
   try { if (localStorage.getItem('lg') === 'off') return; } catch (_) {}
   const $ = (id) => document.getElementById(id);
-  const link = document.createElement('link'); link.rel = 'stylesheet'; link.href = 'vendor/lg2.css?v=2026-12-09.2'; document.head.appendChild(link);
+  const link = document.createElement('link'); link.rel = 'stylesheet'; link.href = 'vendor/lg2.css?v=2026-12-09.3'; document.head.appendChild(link);
   let K;
-  try { await import('./vendor/lg2.js?v=2026-12-09.2'); K = window.LG2; } catch (err) { console.warn('[glasskit] could not load, keeping the regular controls', err); }
+  try { await import('./vendor/lg2.js?v=2026-12-09.3'); K = window.LG2; } catch (err) { console.warn('[glasskit] could not load, keeping the regular controls', err); }
   if (!K) return;
   const isDark = () => document.documentElement.getAttribute('data-theme') === 'dark';
   const part = (name, fn) => { try { fn(); } catch (err) { console.warn('[glasskit] ' + name, err); } };

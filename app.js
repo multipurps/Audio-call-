@@ -6064,6 +6064,7 @@ async function cloneVoiceFrom(blob, btn) {
 }
 
 let voiceRec = null; // { recorder, stream, startedAt, tick, cancelled }
+window.__voiceRec = () => voiceRec; // read-only peek for the glass recorder (voicerec.js)
 function cancelVoiceRecording() { if (voiceRec) { voiceRec.cancelled = true; stopVoiceRecording(); } }
 function stopVoiceRecording() {
   if (!voiceRec) return;
