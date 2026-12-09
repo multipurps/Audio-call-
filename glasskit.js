@@ -6,9 +6,9 @@
 (async () => {
   try { if (localStorage.getItem('lg') === 'off') return; } catch (_) {}
   const $ = (id) => document.getElementById(id);
-  const link = document.createElement('link'); link.rel = 'stylesheet'; link.href = 'vendor/lg2.css?v=2026-12-09.1'; document.head.appendChild(link);
+  const link = document.createElement('link'); link.rel = 'stylesheet'; link.href = 'vendor/lg2.css?v=2026-12-09.2'; document.head.appendChild(link);
   let K;
-  try { await import('./vendor/lg2.js?v=2026-12-09.1'); K = window.LG2; } catch (err) { console.warn('[glasskit] could not load, keeping the regular controls', err); }
+  try { await import('./vendor/lg2.js?v=2026-12-09.2'); K = window.LG2; } catch (err) { console.warn('[glasskit] could not load, keeping the regular controls', err); }
   if (!K) return;
   const isDark = () => document.documentElement.getAttribute('data-theme') === 'dark';
   const part = (name, fn) => { try { fn(); } catch (err) { console.warn('[glasskit] ' + name, err); } };
@@ -38,23 +38,6 @@
     document.body.classList.add('glassNavOn');
   });
 
-  // ---- voice type (Standard / Custom): GlassTabs ----
-  part('voicetabs', () => {
-    const group = $('voiceTypeGroup'); if (!group) return;
-    const btns = () => [...group.querySelectorAll('.segmentedBtn[data-vtype]')];
-    const active = () => (group.querySelector('.segmentedBtn.active') || btns()[0]).dataset.vtype;
-    const host = document.createElement('div'); host.className = 'lgSeg';
-    const mount = document.createElement('div'); host.appendChild(mount);
-    group.after(host);
-    const tabs = K.mountTabs(mount, {
-      label: 'Voice type', value: active(), size: 'lg', allLabels: true,
-      options: btns().map((b) => ({ value: b.dataset.vtype, label: b.textContent.trim() })),
-      onChange: (v) => { const r = group.querySelector(`.segmentedBtn[data-vtype="${v}"]`); if (r) r.click(); },
-    });
-    new MutationObserver(() => tabs.set(active())).observe(group, { subtree: true, attributes: true, attributeFilter: ['class'] });
-    group.setAttribute('data-lgk', '');
-  });
-
   // ---- toggles: Switch ----
   const switches = [];
   const mountSwitches = () => {
@@ -74,29 +57,6 @@
   };
   part('switches', mountSwitches);
   new MutationObserver(() => part('switches', mountSwitches)).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
-
-  // ---- mood menu: GlassDropdownMenu ----
-  part('mood', () => {
-    const float = $('moodFloat'); if (!float) return;
-    const items = () => [...document.querySelectorAll('#moodMenu .moodItem')].map((el) => ({ value: el.dataset.mood, label: el.querySelector('.moodName').textContent, sub: (el.querySelector('.moodSub') || {}).textContent || '' }));
-    const state = () => {
-      const cur = (document.querySelector('#moodMenu .moodItem[aria-checked="true"]') || {}).dataset?.mood || 'natural';
-      const list = items();
-      if (!$('moodArgueRow').hidden) list.splice(list.findIndex((i) => i.value === 'angry') + 1, 0, { value: '__argue', label: 'Argue', sub: $('moodArgueRow').getAttribute('aria-checked') === 'true' ? 'on' : 'off' });
-      return { label: $('moodBtnLabel').textContent, value: cur, items: list };
-    };
-    const host = document.createElement('span'); host.className = 'lgMood';
-    host.addEventListener('pointerdown', (e) => e.preventDefault()); // like the original chip: never blur the text box
-    float.appendChild(host);
-    const dd = K.mountDropdown(host, {
-      init: state(), over: 'edge', from: 'bottom', ariaLabel: 'Call mood',
-      onSelect: (v) => { (v === '__argue' ? $('moodArgueRow') : document.querySelector(`#moodMenu .moodItem[data-mood="${v}"]`)).click(); },
-    });
-    const sync = () => dd.set(state());
-    new MutationObserver(sync).observe($('moodMenu'), { subtree: true, attributes: true, attributeFilter: ['aria-checked', 'hidden'] });
-    new MutationObserver(sync).observe($('moodBtnLabel'), { childList: true, characterData: true, subtree: true });
-    document.body.classList.add('lgMoodOn');
-  });
 
   // ---- Save / Purchase buttons: GlassActionButton ----
   const GREEN = ['#009646', '#35ba00', '#8ceb5a', '#c4ff78'];
@@ -136,7 +96,7 @@
   // ---- cards and buttons: their GlassLayer (clear = frosted glass, tinted = takes the element's own colour) ----
   part('glass', () => {
     const RULES = [
-            ['.pgRow, .dashAvatar, .addTimeUpgrade, .addTimeStepper', 'tinted'],
+            ['.pgRow, .dashAvatar, .addTimeUpgrade', 'tinted'],
       ['.stBtn, .callDetailDone, .dialogHeader button[data-dismiss], .callCardBtn, .pgBtn, .dashAddBtn, .dashIconBtn', 'tinted'],
     ];
     const SEL = RULES.map((r) => r[0]).join(',');
