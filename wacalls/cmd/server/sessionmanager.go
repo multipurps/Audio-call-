@@ -187,60 +187,47 @@ func (m *SessionManager) Pair(id string) error {
 	if s.client.Store.ID != nil {
 		return fmt.Errorf("session already paired")
 	}
-	s.replaceClient(whatsmeow.NewClient(m.container.NewDevice(), m.waLogger))
-	if err := s.startPairing(m.appCtx); err != nil {
-		return fmt.Errorf("start pairing: %w", err)
-	}
-	m.broker.emitSessionList(m.infos())
-	m.log.Info("session re-pairing", "session", id)
-	return nil
-}
-
-func (m *SessionManager) disconnectAll() {
-	m.mu.RLock()
-	all := make([]*Session, 0, len(m.sessions))
-	for _, s := range m.sessions {
-		all = append(all, s)
-	}
-	m.mu.RUnlock()
-	for _, s := range all {
-		s.shutdown()
-	}
-}
-
-// PairPhone starts pairing for a session and returns an 8-character code to
-// type into WhatsApp > Linked Devices > Link with phone number instead.
-func (m *SessionManager) PairPhone(id, phone string) (string, error) {
-	s, ok := m.Get(id)
-	if !ok {
-		return "", fmt.Errorf("no session %s", id)
-	}
-	if s.client.Store.ID != nil {
-		return "", fmt.Errorf("session already paired")
-	}
-	digits := make([]rune, 0, len(phone))
-	for _, c := range phone {
-		if c >= '0' && c <= '9' {
-			digits = append(digits, c)
+	// WhatsApp sometimes drops the socket right after connect, which makes the pairing request fail
+	// with "websocket disconnected before info query returned response". Start a fresh connection
+	// and try again instead of handing that straight back; only ask for a code once the socket is
+	// confirmed up (first QR event), never blind after a timeout.
+	var code string
+	var lastErr error
+	for attempt := 1; attempt <= 3; attempt++ {
+		s.replaceClient(whatsmeow.NewClient(m.container.NewDevice(), m.waLogger))
+		if err := s.startPairing(m.appCtx); err != nil {
+			lastErr = fmt.Errorf("start pairing: %w", err)
+			time.Sleep(time.Second)
+			continue
 		}
-	}
-	s.replaceClient(whatsmeow.NewClient(m.container.NewDevice(), m.waLogger))
-	if err := s.startPairing(m.appCtx); err != nil {
-		return "", fmt.Errorf("start pairing: %w", err)
-	}
-	// wait for the connection to be fully established (first QR event)
-	for i := 0; i < 40; i++ {
-		s.mu.Lock()
-		st := s.auth.State
-		s.mu.Unlock()
-		if st == "qr" {
+		connected := false
+		for i := 0; i < 50; i++ {
+			s.mu.Lock()
+			st := s.auth.State
+			s.mu.Unlock()
+			if st == "qr" {
+				connected = true
+				break
+			}
+			time.Sleep(200 * time.Millisecond)
+		}
+		if !connected {
+			lastErr = fmt.Errorf("could not reach WhatsApp")
+			m.log.Warn("phone pairing: connection not ready", "session", id, "attempt", attempt)
+			continue
+		}
+		c, err := s.client.PairPhone(m.appCtx, string(digits), true, whatsmeow.PairClientChrome, "Chrome (Linux)")
+		if err == nil {
+			code = c
+			lastErr = nil
 			break
 		}
-		time.Sleep(200 * time.Millisecond)
+		lastErr = err
+		m.log.Warn("phone pairing failed, retrying", "session", id, "attempt", attempt, "error", err)
+		time.Sleep(time.Second)
 	}
-	code, err := s.client.PairPhone(m.appCtx, string(digits), true, whatsmeow.PairClientChrome, "Chrome (Linux)")
-	if err != nil {
-		return "", err
+	if lastErr != nil {
+		return "", lastErr
 	}
 	m.broker.emitSessionList(m.infos())
 	m.log.Info("session phone-pairing started", "session", id)

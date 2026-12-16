@@ -113,6 +113,14 @@ test('WaCalls error text reaches the caller', async () => {
   await assert.rejects(flyPairPhone({ sid: 'sess-A', phone: '1', env, fetchImpl: f.fetchImpl }), /session already paired/);
 });
 
+test('phone pairing: a dropped WhatsApp socket reads as plain words, not a request dump', async () => {
+  const f = fake({ 'POST /api/sessions/sess-A/pair-phone': { status: 400, body: { error: 'websocket disconnected before info query returned response' } } });
+  await assert.rejects(
+    flyPairPhone({ sid: 'sess-A', phone: '1', env, fetchImpl: f.fetchImpl }),
+    (e) => /couldn't reach WhatsApp/.test(e.message) && !/websocket|HTTP 400|\/api\//.test(e.message),
+  );
+});
+
 test('calls: start with audio or video, offer and renegotiate, video routes, end', async () => {
   const f = fake({
     'POST /api/sessions/sess-A/calls': { body: { call: { callId: 'c-9' } } },
