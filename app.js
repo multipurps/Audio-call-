@@ -3099,7 +3099,7 @@ function unlockAppAudio() {
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return;
     if (!appAudioCtx || appAudioCtx.state === 'closed') appAudioCtx = new AC();
-    if (appAudioCtx.state === 'suspended') appAudioCtx.resume().catch(() => {});
+    if (appAudioCtx.state !== 'running') appAudioCtx.resume().catch(() => {}); // 'suspended' and iOS 'interrupted'
   } catch (_) { /* no audio on this device */ }
 }
 ['touchend', 'click', 'keydown'].forEach((ev) => document.addEventListener(ev, unlockAppAudio, { capture: true, passive: true }));
@@ -3167,11 +3167,12 @@ function stopCallMonitor() {
   callMonitor = null;
   if (!mon) return;
   clearTimeout(mon.noAudioTimer);
+  clearTimeout(mon.soundTimer);
   try { mon.ws?.close(); } catch {}
   for (const lane of Object.values(mon.lanes || {})) clearTimeout(lane.flushTimer);
   try {
     // Counts only (never audio or text): window.__emysaLastListenIn in the console.
-    window.__emysaLastListenIn = { caller: mon.lanes?.[1]?.playback?.stats(), emysa: mon.lanes?.[2]?.playback?.stats() };
+    window.__emysaLastListenIn = { ctxState: mon.ctx?.state, soundBlocked: Boolean(mon.soundBlocked), caller: mon.lanes?.[1]?.playback?.stats(), emysa: mon.lanes?.[2]?.playback?.stats() };
   } catch {}
   closeMonitorCtx(mon.ctx);
   resetCallAudioBtn();
@@ -3251,6 +3252,32 @@ async function toggleCallMonitor() {
     console.warn('[listen-in] start failed', err);
     setCallStatePill('connecting', 'Couldn\u2019t start listen-in. Try again');
   }
+}
+
+// Sound can be blocked even though the audio is arriving (phone locked the audio output, a tap was
+// needed). Never claim "Listening in" while the context is not running: say what to do, and clear it
+// the moment sound starts. Any tap anywhere already resumes the shared context (unlockAppAudio).
+function watchMonitorSound(mon) {
+  if (mon.soundWatch) return;
+  mon.soundWatch = true;
+  const { ctx } = mon;
+  const onRunning = () => {
+    if (ctx.state !== 'running' || !mon.soundBlocked) return;
+    mon.soundBlocked = false;
+    if (callMonitor === mon && mon.state === 'live') applyCallPill(answeredCallPill({ aiMuted: callAiMuted }));
+  };
+  try { ctx.addEventListener?.('statechange', onRunning); } catch {}
+  const check = () => {
+    if (callMonitor !== mon) return;
+    if (ctx.state === 'running') { onRunning(); return; }
+    ctx.resume?.().catch?.(() => {});
+    if (!mon.soundBlocked) {
+      mon.soundBlocked = true;
+      if (mon.state === 'live') setCallStatePill('connecting', 'Tap anywhere on the screen to hear the call');
+    }
+    mon.soundTimer = setTimeout(check, 1000);
+  };
+  mon.soundTimer = setTimeout(check, 600);
 }
 
 function startCallMonitor(url, callId, unlockedCtx) {
@@ -3365,7 +3392,8 @@ function startCallMonitor(url, callId, unlockedCtx) {
     if (!mon.gotAudio) {
       mon.gotAudio = true;
       clearTimeout(mon.noAudioTimer);
-      if (mon.state === 'live') applyCallPill(answeredCallPill({ aiMuted: callAiMuted }));
+      if (mon.state === 'live' && ctx.state === 'running') applyCallPill(answeredCallPill({ aiMuted: callAiMuted }));
+      watchMonitorSound(mon);
     }
     const { rate, samples } = frame;
     // Collect ~80 ms before scheduling: 50 tiny nodes a second per side was

@@ -786,6 +786,21 @@ class CallConversation(_BaseConversation):
         # than losing the race by milliseconds. Without it (mock mode, no
         # Supabase creds, row never found) the call still runs — with the
         # default prompt and no transcript persistence.
+        # The voice/engine choice only needs the user id, which the stream already carries, so it
+        # is read at the same time as the call row instead of after it (about a second saved
+        # before the first word). Falls back to the old order when the user id is not known yet.
+        self._prefs_task = None
+        if (
+            self.user_id
+            and not self._settings.mock_mode
+            and self._services is None
+            and trainer_engine(self._session_id) is None
+        ):
+            self._prefs_task = asyncio.create_task(
+                fetch_voice_prefs(self._settings, self.user_id, self._session_id),
+                name=f"voice-prefs-{self._session_id}",
+            )
+        self._prefs_uid = self.user_id
         self.call_context = await resolve_call_context(
             self._settings,
             session_id=self._session_id,
@@ -804,6 +819,9 @@ class CallConversation(_BaseConversation):
             self._arm_wrapup(self.call_context)
 
         if await self._start_agent_if_enabled():
+            if self._prefs_task is not None:
+                self._prefs_task.cancel()
+                self._prefs_task = None
             return
 
         await self._resolve_call_voice_and_engine()
@@ -956,7 +974,18 @@ class CallConversation(_BaseConversation):
         uid = (getattr(self.call_context, "user_id", None) if self.call_context else None) or self.user_id
         trainer = trainer_engine(sid)
         # Training call: raw Emysa. The admin's own saved voices and settings never apply.
-        prefs = await fetch_voice_prefs(self._settings, uid, sid) if uid and trainer is None else None
+        prefs = None
+        early = getattr(self, "_prefs_task", None)
+        self._prefs_task = None
+        if early is not None and uid and uid == getattr(self, "_prefs_uid", None) and trainer is None:
+            try:
+                prefs = await early  # already running since the call started
+            except Exception:  # noqa: BLE001 - fall back to a fresh read below
+                prefs = None
+        elif early is not None:
+            early.cancel()
+        if prefs is None and uid and trainer is None:
+            prefs = await fetch_voice_prefs(self._settings, uid, sid)
         updates: dict[str, Any] = {}
         chosen = normalise_live_voice(prefs.live_voice_id) if prefs else None
         if chosen:

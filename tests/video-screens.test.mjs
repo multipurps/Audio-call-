@@ -56,6 +56,17 @@ test('avatar video call: the callee audio path is unlocked in the tap and falls 
   assert.match(app, /el\.srcObject\.getAudioTracks/);
 });
 
+test('listen-in never claims "Listening in" while the phone is holding the sound back', () => {
+  // any tap resumes the shared context, including iOS "interrupted" (not only "suspended")
+  assert.match(app, /appAudioCtx\.state !== 'running'\) appAudioCtx\.resume\(\)/);
+  assert.match(app, /function watchMonitorSound\(mon\)/);
+  assert.match(app, /Tap anywhere on the screen to hear the call/);
+  // first audio only turns the pill to "Listening in" when the context is actually running
+  assert.match(app, /ctx\.state === 'running'\) applyCallPill\(answeredCallPill/);
+  assert.match(app, /watchMonitorSound\(mon\);/);
+  assert.match(app, /clearTimeout\(mon\.soundTimer\)/);
+});
+
 test('every call starts listen-in by itself from an audio context unlocked by the first tap', () => {
   assert.match(app, /function unlockAppAudio\(\)/);
   assert.match(app, /\['touchend', 'click', 'keydown'\]\.forEach/);

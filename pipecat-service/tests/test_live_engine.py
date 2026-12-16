@@ -337,6 +337,39 @@ async def test_users_live_voice_is_what_gpt_live_session_starts_with(fake, monke
         await conv.stop("test")
 
 
+async def test_voice_choice_is_read_while_the_call_row_loads_not_after(fake, monkeypatch):
+    """Call start used to read the call row, THEN the voice choice: two waits in a row before the
+    first word. They now run together; the order of events proves it."""
+    import app.conversation as conv_mod
+    from app.call_context import VoicePrefs
+
+    events: list[str] = []
+
+    async def _slow_prefs(*_a, **_k):
+        events.append("prefs-start")
+        await asyncio.sleep(0.2)
+        events.append("prefs-done")
+        return VoicePrefs(live_voice_id="meridian")
+
+    monkeypatch.setattr(conv_mod, "fetch_voice_prefs", _slow_prefs)
+    conv, *_ = make_live_conversation(fake, monkeypatch)
+    real_resolve = conv_mod.resolve_call_context
+
+    async def _slow_resolve(*a, **k):
+        events.append("row-start")
+        await asyncio.sleep(0.2)
+        events.append("row-done")
+        return await real_resolve(*a, **k)
+
+    monkeypatch.setattr(conv_mod, "resolve_call_context", _slow_resolve)
+    await conv.start()
+    try:
+        assert events.index("prefs-start") < events.index("row-done"), events
+        assert conv._settings.live_voice == "meridian" and conv._settings.live_voice_source == "user"
+    finally:
+        await conv.stop("test")
+
+
 async def test_unknown_live_voice_is_never_forwarded(fake, monkeypatch):
     import app.conversation as conv_mod
 
