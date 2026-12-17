@@ -1,4 +1,5 @@
 import { getServiceClient, getAuthedUserId } from '../lib/supabaseAdmin.js';
+import { whatsappUnderMaintenance, WHATSAPP_MAINTENANCE_MESSAGE } from '../lib/whatsappMaintenance.js';
 import { minutesLeft, minutesGate } from '../lib/billing.js';
 import { resolveWhatsappStatus } from '../lib/whatsappStatus.js';
 import { attemptStateForProviderStatus } from '../lib/callAttempts.js';
@@ -61,6 +62,12 @@ export default async function handler(req, res) {
   if (!userId) return res.status(401).json({ error: 'Not signed in' });
 
   const action = req.query?.action || req.body?.action;
+
+  // WhatsApp is switched off while WaCalls is being repaired (lib/whatsappMaintenance.js).
+  if (whatsappUnderMaintenance() && (String(action || '').startsWith('whatsapp-')
+    || ((action === 'call' || action === 'place-call') && req.body?.platform === 'whatsapp'))) {
+    return res.status(503).json({ error: WHATSAPP_MAINTENANCE_MESSAGE, code: 'whatsapp_maintenance' });
+  }
 
   try {
     switch (action) {

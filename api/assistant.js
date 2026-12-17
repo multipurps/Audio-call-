@@ -1,4 +1,5 @@
 import { normalizeMood, moodOfCall } from '../lib/callMood.js';
+import { whatsappUnderMaintenance, WHATSAPP_MAINTENANCE_MESSAGE } from '../lib/whatsappMaintenance.js';
 import { fetchGlobalAi, globalAiSection } from '../lib/globalAi.js';
 import { userError } from '../lib/userFacing.js';
 import { LANGUAGE_NAMES } from '../lib/callLanguages.js';
@@ -576,6 +577,7 @@ async function sendMessage(req, res, supabase, userId) {
   // button happened to be left on.
   // Explicit contact actions cannot be redirected by model output.
   if (target) {
+    if (uiChannel === 'whatsapp' && whatsappUnderMaintenance()) return res.status(503).json({ error: WHATSAPP_MAINTENANCE_MESSAGE, code: 'whatsapp_maintenance' });
     if (!['whatsapp', 'telegram'].includes(uiChannel)) return res.status(400).json({ error: 'Use the pre-call flow for Phone' });
     const contact = (contacts || []).find((c) => c.id === target.contactId);
     if (!contact) return res.status(404).json({ error: 'Contact not found' });
@@ -608,6 +610,10 @@ async function sendMessage(req, res, supabase, userId) {
   let callChannel = platformChoice.channel;
   if (intent.action === 'call' || intent.action === 'retry') {
     console.log(`[call-platform] action=${intent.action} channel=${callChannel || 'none'} source=${platformChoice.source}`);
+  }
+  if (callChannel === 'whatsapp' && whatsappUnderMaintenance() && (intent.action === 'call' || intent.action === 'retry')) {
+    newMessages.push(await insertMessage(supabase, userId, sessionId, 'assistant', WHATSAPP_MAINTENANCE_MESSAGE, null, msgSource));
+    return respond();
   }
   if (platformChoice.unsupported) {
     newMessages.push(await insertMessage(supabase, userId, sessionId, 'assistant',

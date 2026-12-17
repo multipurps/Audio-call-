@@ -1885,6 +1885,42 @@ async function startAppCallSession() {
 }
 
 
+// ---------- WhatsApp is under maintenance ----------
+// WaCalls is being repaired. Every way into WhatsApp (linking, calling, video calls) shows this instead.
+// To bring WhatsApp back: set WHATSAPP_MAINTENANCE to false here AND set WHATSAPP_MAINTENANCE=off on Vercel.
+const WHATSAPP_MAINTENANCE = true;
+const WHATSAPP_MAINTENANCE_MSG = 'WhatsApp is under maintenance. It will be back soon. You can still call on your phone line.';
+const WHATSAPP_ENTRY_SELECTOR = '#lineWaBtn, .callChannelItem[data-channel="whatsapp"], .contactMethod[data-method="whatsapp"], #whatsappConnectBtn, #whatsappPhoneSubmitBtn';
+function whatsappDown() {
+  showNotice({ kind: 'info', title: 'WhatsApp', message: WHATSAPP_MAINTENANCE_MSG });
+}
+function applyWhatsappMaintenance() {
+  if (!WHATSAPP_MAINTENANCE) return;
+  document.querySelectorAll(WHATSAPP_ENTRY_SELECTOR).forEach((el) => {
+    el.classList.add('underMaintenance');
+    el.setAttribute('aria-disabled', 'true');
+    el.classList.remove('hidden');
+    if (el.id !== 'whatsappConnectBtn' && !el.querySelector('.maintTag')) {
+      const tag = document.createElement('span');
+      tag.className = 'maintTag';
+      tag.textContent = 'Under maintenance';
+      el.appendChild(tag);
+    }
+  });
+}
+if (WHATSAPP_MAINTENANCE) {
+  // Capture phase on the document: runs before any other handler on the button, so nothing else fires.
+  document.addEventListener('click', (e) => {
+    if (e.target.closest?.(WHATSAPP_ENTRY_SELECTOR)) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      $('callChannelMenu')?.classList.add('hidden');
+      whatsappDown();
+    }
+  }, true);
+  applyWhatsappMaintenance();
+}
+
 // ---------- Call channel: Emysa (voice) / WhatsApp / Telegram / Phone ----------
 const CALL_CHANNEL_KEY = 'emysa.callChannel';
 let selectedCallChannel = null; // null = not chosen: the server uses the only line the user has, or asks
@@ -1893,7 +1929,7 @@ let selectedCallChannel = null; // null = not chosen: the server uses the only l
 const TELEGRAM_ENABLED = true;
 try {
   const saved = localStorage.getItem(CALL_CHANNEL_KEY);
-  if (saved === 'phone' || saved === 'whatsapp' || (saved === 'telegram' && TELEGRAM_ENABLED)) selectedCallChannel = saved;
+  if (saved === 'phone' || (saved === 'whatsapp' && !WHATSAPP_MAINTENANCE) || (saved === 'telegram' && TELEGRAM_ENABLED)) selectedCallChannel = saved;
 } catch {}
 // null when the user has not picked a line. The server never guesses between
 // two real lines and never uses one the user does not have.
@@ -2141,6 +2177,7 @@ async function findRecentSessionForContact(contactId) {
   return recentChatSessions.find((x) => x.contact_id === contactId) || null;
 }
 async function beginPreCall(target, channel, mode = 'audio') {
+  if (WHATSAPP_MAINTENANCE && channel === 'whatsapp') return whatsappDown();
   const existing = await findRecentSessionForContact(target.contactId);
   if (existing) await openChatSession(existing.id);
   else startNewChat(); // not in Recent yet: the first message creates their chat
@@ -2254,6 +2291,7 @@ function openContactMethods(contact, anchorEl) {
 }
 async function startVideoOnWhatsApp(contact) {
   contactPickMode = null;
+  if (WHATSAPP_MAINTENANCE) return whatsappDown();
   const mode = await chooseVideoCallType();
   if (!mode) return;
   // Avatar takes instructions first, like an audio call: nothing is dialled until they are sent.
@@ -2638,6 +2676,7 @@ function flyOnUpdate(u) {
   }
 }
 async function startFlyVideoCall({ contactName = '', toNumber = '', mode = 'avatar', brief = '' } = {}) {
+  if (WHATSAPP_MAINTENANCE) return whatsappDown();
   if (!window.WaCallsFlyCall || !window.WaCallsMedia || !window.WaCallsMediaCore) {
     return showNotice({ kind: 'error', title: 'WhatsApp video', message: 'The call engine did not load. Reload the app and try again.' });
   }
@@ -3952,6 +3991,7 @@ async function callAgainFromDetail() {
   setCallAgainStatus('Placing call…', false);
   try {
     const platform = callAgainPlatform(c);
+    if (WHATSAPP_MAINTENANCE && platform === 'whatsapp') { setCallAgainStatus(WHATSAPP_MAINTENANCE_MSG, true); return; }
     if (platform === 'phone') {
       const text = c.objective || c.instructions || c.script || `Call ${name} again.`;
       const target = c.contact_id ? { contactId: c.contact_id } : { toNumber: c.to_number };
@@ -6407,6 +6447,15 @@ function renderWhatsappStatus(wa) {
   const statusEl = $('whatsappAccountStatus');
   const subEl = $('whatsappAccountSub');
   const btn = $('whatsappConnectBtn');
+  if (WHATSAPP_MAINTENANCE) {
+    statusEl.textContent = 'Under maintenance';
+    subEl.textContent = 'WhatsApp will be back soon.';
+    btn.textContent = 'Unavailable';
+    btn.onclick = null;
+    $('whatsappQrWrap').classList.add('hidden');
+    applyWhatsappMaintenance();
+    return;
+  }
   if (wa?.status === 'connected') {
     statusEl.textContent = `Connected as ${friendlyAccountName(wa.displayName, 'WhatsApp user')}`;
     subEl.textContent = '';
@@ -6531,6 +6580,7 @@ function showWhatsappPairingCode(code) {
 }
 
 async function startWhatsappLink() {
+  if (WHATSAPP_MAINTENANCE) return whatsappDown();
   whatsappLinking = true;
   $('whatsappLoginError').textContent = 'Getting your link ready…';
   $('whatsappQrWrap').classList.remove('hidden');
@@ -6697,7 +6747,7 @@ function applyChannelAvailability() {
   const { phone, whatsapp } = lineState.channels;
   const show = (sel, on) => document.querySelector(sel)?.classList.toggle('hidden', !on);
   show('.callChannelItem[data-channel="phone"]', phone);
-  show('.callChannelItem[data-channel="whatsapp"]', whatsapp);
+  show('.callChannelItem[data-channel="whatsapp"]', whatsapp || WHATSAPP_MAINTENANCE);
   show('.callChannelItem[data-channel="telegram"]', TELEGRAM_ENABLED);
   show('#channelSetupItem', !(phone && whatsapp));
   show('#telegramAccountCard', TELEGRAM_ENABLED);
