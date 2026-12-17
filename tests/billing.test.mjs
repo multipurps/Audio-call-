@@ -78,7 +78,7 @@ test('billing status returns balance and the server price list', async () => {
   assert.deepEqual(r.data.packs, getPacks(env).packs);
   assert.equal(r.data.currency, 'NGN');
   assert.deepEqual(r.data.packs.map((p) => [p.minutes, p.amount]), [
-    [30, '15000.00'], [60, '28000.00'], [120, '43000.00'], [180, '56000.00'], [240, '68000.00'], [300, '80000.00'],
+    [15, '8000.00'], [30, '15000.00'], [60, '28000.00'], [120, '43000.00'], [180, '56000.00'], [240, '68000.00'], [300, '80000.00'],
   ]);
 });
 
@@ -86,7 +86,7 @@ test('checkout: server decides the price from the quantity; bad quantities and m
   const f = fixture();
   let sent;
   const createCheckoutSession = async (input) => { sent = input; return { checkout_id: 'chk_new', checkout_url: 'https://checkout.bachs.io/chk_new' }; };
-  for (const quantity of [0, -1, 1.5, 7, 11, '2; drop', null, undefined]) {
+  for (const quantity of [0, -1, 1.5, 8, 11, '2; drop', null, undefined]) {
     const bad = await call(f, { action: 'checkout', body: { quantity }, extra: { createCheckoutSession } });
     assert.equal(bad.code, 400, String(quantity));
   }
@@ -95,26 +95,27 @@ test('checkout: server decides the price from the quantity; bad quantities and m
   const ok = await call(f, { action: 'checkout', body: { quantity: 2, amount: '0.01', minutes: 9999 }, extra: { createCheckoutSession } });
   assert.equal(ok.code, 200);
   assert.equal(ok.data.url, 'https://checkout.bachs.io/chk_new');
-  assert.equal(sent.pack.amount, '28000.00', 'the server price for pack 2, whatever the client sent');
-  assert.equal(sent.pack.minutes, 60);
+  assert.equal(sent.pack.amount, '15000.00', 'the server price for pack 2, whatever the client sent');
+  assert.equal(sent.pack.minutes, 30);
   assert.equal(sent.successUrl, 'https://app.example/pay-return.html');
   assert.equal(sent.cancelUrl, `https://app.example/pay-return.html?pay=cancel&ref=${sent.reference}`, 'the cancel page carries the purchase reference so it can tell the server');
   const row = f.db.tables.minute_purchases[0];
-  assert.equal(row.minutes, 60);
-  assert.equal(row.amount, 28000);
+  assert.equal(row.minutes, 30);
+  assert.equal(row.amount, 15000);
   assert.equal(row.user_id, 'user-1');
   assert.equal(row.checkout_id, 'chk_new');
 });
 
-test('price list: the six Emysa packs in naira, in order', () => {
-  const got = [1, 2, 3, 4, 5, 6].map((q) => priceFor(q, {}));
-  assert.deepEqual(got.map((p) => p.minutes), [30, 60, 120, 180, 240, 300]);
-  assert.deepEqual(got.map((p) => p.amount), ['15000.00', '28000.00', '43000.00', '56000.00', '68000.00', '80000.00']);
+test('price list: the seven Emysa packs in naira, in order', () => {
+  const got = [1, 2, 3, 4, 5, 6, 7].map((q) => priceFor(q, {}));
+  assert.deepEqual(got.map((p) => p.minutes), [15, 30, 60, 120, 180, 240, 300]);
+  assert.deepEqual(got.map((p) => p.amount), ['8000.00', '15000.00', '28000.00', '43000.00', '56000.00', '68000.00', '80000.00']);
   assert.ok(got.every((p) => p.currency === 'NGN'));
-  assert.deepEqual(priceFor(2, {}), { id: 'p60', quantity: 2, minutes: 60, amount: '28000.00', currency: 'NGN' });
-  assert.equal(priceFor(7, {}), null);
+  assert.deepEqual(priceFor(1, {}), { id: 'p15', quantity: 1, minutes: 15, amount: '8000.00', currency: 'NGN' });
+  assert.deepEqual(priceFor(3, {}), { id: 'p60', quantity: 3, minutes: 60, amount: '28000.00', currency: 'NGN' });
+  assert.equal(priceFor(8, {}), null);
   assert.equal(priceFor(0, {}), null);
-  assert.equal(DEFAULT_PACKS.length, 6);
+  assert.equal(DEFAULT_PACKS.length, 7);
   // Bigger packs cost more in total but less per minute.
   const perMin = got.map((p) => Number(p.amount) / p.minutes);
   assert.ok(perMin.every((v, i) => i === 0 || v < perMin[i - 1]), 'bulk packs must be cheaper per minute');
