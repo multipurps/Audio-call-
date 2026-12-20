@@ -8,6 +8,7 @@ import { LANGUAGE_NAMES } from '../lib/callLanguages.js';
 const STT_LANGUAGES = new Set(['en', 'es', 'fr', 'pt', 'de', 'ha', 'yo', 'sw', 'ar', 'hi', 'zh']);
 import { playgroundRoute } from '../lib/playground.js';
 import { minutesLeft, minutesGate, NO_MINUTES_CHAT_REPLY } from '../lib/billing.js';
+import { reserveCallCredits } from '../lib/creditReservation.js';
 import { prepareCall, saveCallPlan, confirmCallPlan, attachCallPlans } from '../lib/callPlans.js';
 import { resolveVoiceChoice, stripSpeechMarkers } from '../lib/voiceChoice.js';
 import { resolveCallPlatform } from '../lib/callPlatform.js';
@@ -181,6 +182,20 @@ async function listSessions(req, res, supabase, userId) {
   }
   const { data, error } = await query.order('updated_at', { ascending: false }).limit(100);
   if (error) return res.status(500).json({ error: error.message });
+  // Last-message preview per session, so rows read like conversations
+  // instead of repeating the number/name as their own subtitle.
+  const previewBySession = new Map();
+  if (data?.length) {
+    const { data: recentMsgs } = await supabase.from('assistant_messages')
+      .select('session_id,content,created_at')
+      .eq('user_id', userId)
+      .in('session_id', data.map((x) => x.id))
+      .order('created_at', { ascending: false })
+      .limit(500);
+    for (const m of recentMsgs || []) {
+      if (!previewBySession.has(m.session_id) && m.content) previewBySession.set(m.session_id, String(m.content).slice(0, 120));
+    }
+  }
   const sessions = (data || []).map((session) => {
     const call = relatedCalls.find((c) => c.session_id === session.id);
     const plan = plans.find((p) => p.session_id === session.id);
@@ -191,6 +206,9 @@ async function listSessions(req, res, supabase, userId) {
       // Prefer the saved contact's real name over a plan's free-text label
       // or a bare phone number, so the list reads "Mr A" instead of digits.
       call_label: (contactId && contactNamesById.get(contactId)) || plan?.label || call?.to_number || null,
+      contact_name: (contactId && contactNamesById.get(contactId)) || null,
+      to_number: call?.to_number || null,
+      preview: previewBySession.get(session.id) || null,
       call_id: call?.id || null,
     };
   });
@@ -268,20 +286,37 @@ async function listMessages(req, res, supabase, userId) {
   }
   if (!sessionId) return res.status(200).json({ messages: [], sessionId: null });
 
-  const { data, error } = await supabase
+  // Old rows may have source NULL (pre-sql/008): `source <> 'call'` drops
+  // them in Postgres, so include nulls explicitly. If the source column
+  // itself is missing in prod, fall back to an unfiltered read rather
+  // than failing the whole conversation.
+  let { data, error } = await supabase
     .from('assistant_messages')
     .select('*')
     .eq('user_id', userId)
     .eq('session_id', sessionId)
-    .neq('source', 'call')
+    .or('source.is.null,source.neq.call')
     .order('created_at', { ascending: true })
     .limit(200);
-  if (error) return res.status(500).json({ error: error.message });
-  try {
-    return res.status(200).json({ messages: await attachCallPlans(supabase, userId, sessionId, data), sessionId });
-  } catch (err) {
-    return res.status(500).json({ error: 'Could not load call plans. Check that the call-plans migration has been applied.' });
+  if (error) {
+    ({ data, error } = await supabase
+      .from('assistant_messages')
+      .select('*')
+      .eq('user_id', userId)
+      .eq('session_id', sessionId)
+      .order('created_at', { ascending: true })
+      .limit(200));
   }
+  if (error) return res.status(500).json({ error: error.message });
+  // Call plans are decoration on the thread; a missing/broken call_plans
+  // table must never make the conversation itself unloadable.
+  let messages = data || [];
+  try {
+    messages = await attachCallPlans(supabase, userId, sessionId, data);
+  } catch (err) {
+    console.error('listMessages: call plans unavailable, serving thread without them', err?.message);
+  }
+  return res.status(200).json({ messages, sessionId });
 }
 
 async function insertMessage(supabase, userId, sessionId, role, content, callId = null, source = 'text') {
@@ -777,7 +812,7 @@ async function sendMessage(req, res, supabase, userId) {
 
     if (callChannel === 'whatsapp' || callChannel === 'telegram') {
       const channelName = callChannel === 'whatsapp' ? 'WhatsApp' : 'Telegram';
-      const gate = minutesGate(await minutesLeft(supabase, userId));
+      const gate = await reserveCallCredits(supabase, userId);
       if (!gate.ok) {
         newMessages.push(await insertMessage(supabase, userId, sessionId, 'assistant', gate.error, null, msgSource));
         return await respond();

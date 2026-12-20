@@ -44,7 +44,7 @@ test('a phone call is refused for an account with no minutes, before anything re
 test('all three server entry points refuse a call at 0 minutes, and when the balance cannot be read', () => {
   for (const file of ['api/calls.js', 'api/social-calling.js', 'api/assistant.js']) {
     const src = read(file);
-    assert.match(src, /minutesGate\(await minutesLeft\(supabase, userId\)\)/, file);
+    assert.match(src, /reserveCallCredits\(supabase, userId/, file); // Batch 6: gate+reserve, internally minutesGate(minutesLeft)
     assert.doesNotMatch(src, /left && left\.remaining <= 0/, `${file} must not let a call through when the balance is unreadable`);
   }
 });

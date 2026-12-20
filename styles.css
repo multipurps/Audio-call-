@@ -954,9 +954,10 @@ dialog button:focus, dialog button:focus-visible, .callChannelMenu button:focus-
 
 /* Swipe / hold to delete rows. The only visible affordance is the red Delete
    pane that the row slides off of; no instruction text anywhere. */
-.swipeWrap{position:relative; overflow:hidden; border-radius:16px; touch-action:pan-y;}
-.swipeWrap > .swipeDelete{position:absolute; top:0; right:0; bottom:0; width:92px; display:flex; align-items:center; justify-content:center; background:#e5484d; color:var(--text); font-weight:600; font-size:15px; border:0; cursor:pointer;}
-.swipeWrap > .swipeFront{position:relative; z-index:1; transition:transform .18s ease; will-change:transform;}
+.swipeWrap{position:relative; overflow:hidden; border-radius:16px; touch-action:pan-y; background:transparent;}
+.swipeWrap > .swipeDelete{position:absolute; top:0; right:0; bottom:0; width:92px; display:flex; align-items:center; justify-content:center; background:#e5484d; color:var(--text); font-weight:600; font-size:15px; border:0; cursor:pointer; visibility:hidden;}
+.swipeWrap.open > .swipeDelete, .swipeWrap.dragging > .swipeDelete{visibility:visible;}
+.swipeWrap > .swipeFront{position:relative; z-index:1; margin-bottom:0; transition:transform .18s ease; will-change:transform;}
 .swipeWrap.open > .swipeFront{transform:translateX(-92px);}
 .swipeWrap.dragging > .swipeFront{transition:none;}
 .swipeWrap.removing{opacity:0; transition:opacity .2s ease;}
@@ -1713,3 +1714,8 @@ body.glassNavOn #tabScrim{display:none;}
 #callAnsweringSaveBtn{width:100%; min-height:48px;}
 .notifEmpty{color:var(--dim);}
 .dashActions{grid-template-columns:repeat(2, 1fr);}
+
+.chatRetryBtn{align-self:center; margin:10px auto; padding:10px 20px; min-height:44px; border-radius:999px; background:var(--surface-2); color:var(--text); font-weight:600; border:0; cursor:pointer;}
+.openThreadsHead{font-size:13px; font-weight:700; color:var(--muted); margin:6px 2px 8px;}
+.openThreadRow{display:flex; align-items:center; justify-content:space-between; gap:10px; background:var(--surface-1); border-radius:14px; padding:12px 14px; margin-bottom:8px; font-size:14.5px;}
+.openThreadDismiss{flex:none; width:44px; height:44px; border:0; background:none; color:var(--muted); font-size:20px; cursor:pointer;}

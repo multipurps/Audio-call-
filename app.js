@@ -20,6 +20,7 @@ import { fileToWavBase64, looksLikeAudio, CLIP_MIN_SECONDS, CLIP_MAX_SECONDS } f
 import { pickFirstCallChannel, firstCallPrompt, firstCallExplainer } from './lib/firstCall.js';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { parseOAuthReturnError } from './lib/oauthReturn.js';
+import { conversationRowText } from './lib/conversationTitle.js';
 
 // Installed PWAs (especially iOS "Add to Home Screen") can keep showing a
 // stale build after a new deploy, since there's no browser reload gesture
@@ -731,8 +732,16 @@ async function openChatSession(sessionId) {
   homeMessageIds.clear();
   $('homeChat').innerHTML = '';
   setHomeChatActive(false);
-  const resp = await authedFetch(`/api/assistant?action=messages&sessionId=${encodeURIComponent(sessionId)}`).catch(() => null);
+  let resp = await authedFetch(`/api/assistant?action=messages&sessionId=${encodeURIComponent(sessionId)}`).catch(() => null);
   if (revision !== chatRevision) return;
+  if (!resp?.ok) {
+    // One quiet retry: a cold serverless function or a token mid-refresh
+    // used to strand old conversations on an error bubble forever.
+    await new Promise((r) => setTimeout(r, 900));
+    if (revision !== chatRevision) return;
+    resp = await authedFetch(`/api/assistant?action=messages&sessionId=${encodeURIComponent(sessionId)}`).catch(() => null);
+    if (revision !== chatRevision) return;
+  }
   if (resp?.ok) {
     const { messages } = await resp.json();
     if (revision !== chatRevision) return;
@@ -740,7 +749,13 @@ async function openChatSession(sessionId) {
     const plan = [...(messages || [])].reverse().find((m) => m.call_plan?.status === 'pending' && new Date(m.call_plan.expires_at) > new Date())?.call_plan;
     if (plan) showPreCallContext({ contactId: plan.contact_id, toNumber: plan.to_number, name: plan.label, kind: plan.kind }, 'phone');
   } else {
-    appendChatBubble({ role: 'assistant', content: 'Could not load this conversation. Open it again from Recent to retry.', created_at: new Date().toISOString() });
+    appendChatBubble({ role: 'assistant', content: 'Could not load this conversation just now.', created_at: new Date().toISOString() });
+    const retryBtn = document.createElement('button');
+    retryBtn.type = 'button';
+    retryBtn.className = 'chatRetryBtn';
+    retryBtn.textContent = 'Try again';
+    retryBtn.addEventListener('click', () => openChatSession(sessionId));
+    $('homeChat').appendChild(retryBtn);
     setHomeChatActive(true);
   }
   startMessagePolling();
@@ -4255,8 +4270,7 @@ function renderRecentChatsList(sessions) {
     // Lead with who it is (a saved contact's name, or the number if that's
     // all we have) rather than the session's generic title — a contact's
     // name reads far better in a call list than "Smart conversation".
-    const primary = s.call_label || s.title;
-    const secondary = s.call_label ? s.title : null;
+    const { primary, secondary } = conversationRowText(s);
     row.innerHTML = `
       <div class="recentBody"><div class="savedChatTitle">${escapeHtml(primary)}</div>${secondary ? `<div class="recentPreview">${escapeHtml(secondary)}</div>` : ''}</div>
       <div class="chatRowActions">
@@ -5688,13 +5702,52 @@ $('cmAnalyze').addEventListener('click', () => cmAnalyze(false));
 $('cmMore').addEventListener('click', () => cmAnalyze(false));
 document.querySelectorAll('#cmFilters .memoryFilterBtn').forEach((b) => b.addEventListener('click', () => { cmFilter = b.dataset.cmStatus; cmRenderList(); }));
 
+
+// Open threads from call summaries (commitments/follow-ups), dismissible
+// per item on this device. Stored data only — no extra AI calls.
+function renderOpenThreads(threads) {
+  const box = $('openThreads');
+  if (!box) return;
+  let dismissed = [];
+  try { dismissed = JSON.parse(localStorage.getItem('emysa.dismissedThreads') || '[]'); } catch {}
+  const visible = threads.filter((t) => !dismissed.includes(t.text));
+  box.textContent = '';
+  box.classList.toggle('hidden', !visible.length);
+  if (!visible.length) return;
+  const head = document.createElement('div');
+  head.className = 'openThreadsHead';
+  head.textContent = 'Open threads — you said you\u2019d\u2026';
+  box.appendChild(head);
+  for (const t of visible) {
+    const row = document.createElement('div');
+    row.className = 'openThreadRow';
+    const text = document.createElement('span');
+    text.textContent = t.text;
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'openThreadDismiss';
+    btn.setAttribute('aria-label', 'Dismiss');
+    btn.textContent = '\u00d7';
+    btn.addEventListener('click', () => {
+      try {
+        const next = [...dismissed, t.text].slice(-50);
+        localStorage.setItem('emysa.dismissedThreads', JSON.stringify(next));
+      } catch {}
+      renderOpenThreads(threads);
+    });
+    row.append(text, btn);
+    box.appendChild(row);
+  }
+}
+
 async function loadMemories() {
   const qs = selectedMemoryType ? `?type=${encodeURIComponent(selectedMemoryType)}` : '';
   const resp = await authedFetch(`/api/memories${qs}`);
   const list = $('memoriesList');
   list.textContent = '';
   if (!resp.ok) return;
-  const { memories, emotionState } = await resp.json();
+  const { memories, emotionState, openThreads } = await resp.json();
+  renderOpenThreads(openThreads || []);
 
   const moodBanner = $('memoryMoodBanner');
   if (moodBanner) {
@@ -5746,7 +5799,7 @@ async function loadMemories() {
     contentEl.textContent = m.content || '';
     const dateEl = document.createElement('div');
     dateEl.className = 'memoryDate';
-    dateEl.textContent = date;
+    dateEl.textContent = [m.provenance, date].filter(Boolean).join(' · ');
 
     const actions = document.createElement('div');
     actions.className = 'memoryCardActions';

@@ -1,6 +1,6 @@
 import { getServiceClient, getAuthedUserId } from '../lib/supabaseAdmin.js';
 import { whatsappUnderMaintenance, WHATSAPP_MAINTENANCE_MESSAGE } from '../lib/whatsappMaintenance.js';
-import { minutesLeft, minutesGate } from '../lib/billing.js';
+import { reserveCallCredits } from '../lib/creditReservation.js';
 import { guardRateLimit } from '../lib/rateLimit.js';
 import { relaySecretOk, clampRelayDuration } from '../lib/relayCallback.js';
 import { resolveWhatsappStatus } from '../lib/whatsappStatus.js';
@@ -710,7 +710,7 @@ async function signalDisconnect(req, res, supabase, userId) {
 // WhatsApp calls through WaCalls on Fly, driven by the browser media leg (wacalls-media.js).
 async function flyCallStart(req, res, supabase, userId) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'POST only' });
-  const gate = minutesGate(await minutesLeft(supabase, userId));
+  const gate = await reserveCallCredits(supabase, userId, { isVideo: req.body?.video === true });
   if (!gate.ok) return res.status(gate.status).json({ error: gate.error, code: gate.code });
   const b = req.body || {};
   const to = String(b.to || b.toNumber || '').trim();
@@ -758,7 +758,7 @@ async function placeCall(req, res, supabase, userId) {
   const to = String(req.body?.to || req.body?.toNumber || '').trim();
   if (platform !== 'telegram' && platform !== 'whatsapp' && platform !== 'signal') return res.status(400).json({ error: "platform must be 'telegram', 'whatsapp' or 'signal'" });
   if (!to) return res.status(400).json({ error: 'to required' });
-  const gate = minutesGate(await minutesLeft(supabase, userId));
+  const gate = await reserveCallCredits(supabase, userId);
   if (!gate.ok) return res.status(gate.status).json({ error: gate.error, code: gate.code });
 
   // Repeated button presses / retried requests must not dial twice.

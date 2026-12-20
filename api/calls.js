@@ -1,5 +1,5 @@
 import { confirmCallPlan, saveCallPlan } from '../lib/callPlans.js';
-import { minutesLeft, minutesGate } from '../lib/billing.js';
+import { reserveCallCredits, linkReservationToCall } from '../lib/creditReservation.js';
 import { guardRateLimit } from '../lib/rateLimit.js';
 import { getServiceClient, getAuthedUserId } from '../lib/supabaseAdmin.js';
 import { endCallRow } from '../lib/callHangup.js';
@@ -237,7 +237,7 @@ async function recoverSummaries(req, res, supabase, userId) {
 // mints a short-lived token for the browser; the browser never sees the secret.
 async function appCallStart(req, res, supabase, userId) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'POST only' });
-  const gate = minutesGate(await minutesLeft(supabase, userId));
+  const gate = await reserveCallCredits(supabase, userId);
   if (!gate.ok) return res.status(gate.status).json({ error: gate.error, code: gate.code });
   const secret = process.env.ASSISTANT_BRIDGE_SECRET;
   let wsBase = (process.env.PUBLIC_ASSISTANT_WS_URL || process.env.ASSISTANT_BRIDGE_URL || '').trim();
@@ -281,6 +281,7 @@ async function appCallStart(req, res, supabase, userId) {
     return res.status(500).json({ error: 'Could not start the call' });
   }
 
+  await linkReservationToCall(supabase, gate.reservationId, row.id);
   const engine = (await agentIsOn(supabase, userId)) ? 'agent' : 'gpt-live';
   const exp = Math.floor(Date.now() / 1000) + 600;
   const sig = createHmac('sha256', secret).update(`appcall:${sessionId}:${userId}:${exp}`).digest('hex');

@@ -51,6 +51,10 @@ export default async function handler(req, res) {
           contactName: m.contacts?.name || null,
           status: norm.status || 'confirmed',
           source_call_id: norm.source_call_id,
+          // Provenance for the Memories screen, from existing columns only.
+          provenance: norm.source_call_id
+            ? (m.contacts?.name ? `From a call with ${m.contacts.name}` : 'From a call')
+            : (m.contacts?.name ? `About ${m.contacts.name} — told in chat` : 'Told in chat'),
           created_at: norm.created_at,
           updated_at: norm.updated_at,
         };
@@ -62,8 +66,34 @@ export default async function handler(req, res) {
     }
 
     const emotionState = await loadEmotionalState({ supabase, userId });
+    // Open threads: commitments/follow-ups already stored in call
+    // summaries, surfaced instead of sitting unused. Tolerant of the
+    // summary columns being absent.
+    let openThreads = [];
+    try {
+      const { data: recentCalls } = await supabase.from('calls')
+        .select('id,contact_id,to_number,summary_json,created_at')
+        .eq('user_id', userId)
+        .eq('summary_status', 'completed')
+        .order('created_at', { ascending: false })
+        .limit(20);
+      const seen = new Set();
+      for (const c of recentCalls || []) {
+        const items = [...(c.summary_json?.commitments || []), ...(c.summary_json?.followups || [])];
+        for (const item of items) {
+          const text = String(item || '').trim();
+          const key = text.toLowerCase();
+          if (!text || /^none\b/i.test(text) || seen.has(key)) continue;
+          seen.add(key);
+          openThreads.push({ text, call_id: c.id, created_at: c.created_at });
+          if (openThreads.length >= 3) break;
+        }
+        if (openThreads.length >= 3) break;
+      }
+    } catch { openThreads = []; }
     return res.status(200).json({
       memories,
+      openThreads,
       emotionState: {
         primaryEmotion: emotionState.primaryEmotion,
         secondaryEmotion: emotionState.secondaryEmotion,
