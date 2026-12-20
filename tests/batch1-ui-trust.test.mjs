@@ -31,9 +31,9 @@ test('landing page links into the app and has no dead footer anchors', () => {
   assert.match(app, /location\.hash === '#privacy'.*openSheet\('sheet-privacy'\)/s);
 });
 
-test('zoom is not disabled', () => {
+test('zoom is switched off on purpose (owner decision, 2026-12-20: the app never zooms)', () => {
   for (const f of ['index.html', 'admin/index.html', 'admin/call.html']) {
-    assert.doesNotMatch(read(f), /user-scalable=no/, f);
+    assert.match(read(f), /user-scalable=no/, f);
   }
 });
 
