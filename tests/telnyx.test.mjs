@@ -43,13 +43,15 @@ test('webhook tokens are stable, per call, and checked', () => {
   assert.equal(checkWebhookToken('call:abc', '', ENV).reason, 'missing token');
 });
 
-test('the webhook guard warns by default and rejects only in enforce mode', () => {
+test('the webhook guard enforces by default; warn/off are explicit opt-ins', () => {
   const log = { warn() {} };
   const bad = { url: '/api/calls-status?callId=abc&t=bad', query: { callId: 'abc', t: 'bad' } };
   const good = { url: '/x', query: { callId: 'abc', t: webhookToken('call:abc', ENV) } };
   const res = () => { const r = { code: 200, status(c) { r.code = c; return r; }, send() { return r; } }; return r; };
   let r = res();
-  assert.equal(guardTelnyxWebhook(bad, r, 'call:abc', ENV, log), true, 'warn mode lets it through');
+  assert.equal(guardTelnyxWebhook(bad, r, 'call:abc', ENV, log), false, 'default mode rejects a bad token (Batch 2 fail-closed)');
+  assert.equal(r.code, 403);
+  assert.equal(guardTelnyxWebhook(bad, res(), 'call:abc', { ...ENV, WEBHOOK_VALIDATION: 'warn' }, log), true, 'explicit warn mode lets it through');
   r = res();
   assert.equal(guardTelnyxWebhook(bad, r, 'call:abc', { ...ENV, TELNYX_WEBHOOK_VALIDATION: 'enforce' }, log), false);
   assert.equal(r.code, 403);

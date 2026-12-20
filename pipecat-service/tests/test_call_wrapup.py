@@ -6,6 +6,8 @@ from app.call_wrapup import (
     FORCE_GRACE_SECS,
     FarewellTracker,
     WrapUpPlan,
+    credit_cap_secs,
+    effective_budget_secs,
     is_farewell,
     parse_time_budget,
     wrapup_cue,
@@ -242,3 +244,27 @@ async def test_a_supervisor_bug_never_takes_the_call_down():
     h.stopped = True
     await asyncio.wait_for(task, 1)
     assert "[CALL WRAPUP] check failed" in h.logs
+
+
+# --- credit cap: talk time bounded by the balance (Batch 2) -------------------
+
+def test_credit_cap_one_credit_is_one_audio_minute():
+    assert credit_cap_secs(1) == 60
+    assert credit_cap_secs(15) == 900
+    assert credit_cap_secs(500) == 1800  # global ceiling
+    assert credit_cap_secs(2, is_video=True) == 60  # video: 2 credits/min
+    assert credit_cap_secs(1, is_video=True) == 30
+
+
+def test_credit_cap_unknown_balance_invents_no_cap_but_empty_wraps_up():
+    assert credit_cap_secs(None) is None
+    assert credit_cap_secs("junk") is None
+    assert credit_cap_secs(0) == 1
+
+
+def test_effective_budget_is_the_tightest_bound():
+    assert effective_budget_secs(600, 1) == 60          # credits bind
+    assert effective_budget_secs(60, 500) == 60         # user budget binds
+    assert effective_budget_secs(None, None, global_max_secs=1800) == 1800
+    assert effective_budget_secs(None, 3, global_max_secs=1800) == 180
+    assert effective_budget_secs(None, None) is None

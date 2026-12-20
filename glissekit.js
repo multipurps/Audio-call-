@@ -66,7 +66,10 @@
       return list;
     };
     const host = document.createElement('span'); host.className = 'gkMood';
-    host.addEventListener('pointerdown', (e) => e.preventDefault()); // keep the text box focused
+    // Do NOT preventDefault pointerdown here: menu triggers open on
+    // pointerdown and honour defaultPrevented, so cancelling it left the
+    // Mood button showing no options. Restore composer focus afterwards.
+    host.addEventListener('pointerup', () => { const input = $('briefInput'); if (input && document.activeElement !== input) input.focus({ preventScroll: true }); });
     float.appendChild(host);
     const label = () => ($('moodBtnLabel') || {}).textContent || 'Mood';
     const mood = mount(host, (s) => h(G.Menu, { 'aria-label': 'Call mood: ' + s.label, align: 'end', items: s.items, icon: h('span', { style: { fontSize: 13, fontWeight: 600 } }, s.label) }), { label: label(), items: entries() });

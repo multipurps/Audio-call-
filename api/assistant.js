@@ -15,7 +15,7 @@ import { signPendingCall, verifyPendingCall } from '../lib/pendingCall.js';
 import { liveVoiceSpeak } from '../lib/liveVoicePreview.js';
 import { formatEmotionStateBlock, extractAndStripControlTags, shouldEndCall } from '../lib/emotionEngine.js';
 import { createChatCompletion, hasConfiguredLlm } from '../lib/llmClient.js';
-import { prepareTurnContext, consolidateAndStoreMemories, inferMemoryType } from '../lib/memoryManager.js';
+import { prepareTurnContext, consolidateAndStoreMemories, detectUserMemoryOperations, inferMemoryType } from '../lib/memoryManager.js';
 import { getServiceClient, getAuthedUserId } from '../lib/supabaseAdmin.js';
 import { wacallsPlaceAICall } from '../lib/wacallsClient.js';
 import { mpRelayRequest } from '../lib/mpRelayClient.js';
@@ -34,6 +34,7 @@ import { sameNumber } from '../lib/phoneNumbers.js';
 import { classifyPlacementError, isRetryCommand, ownerMessageFor, planRetry } from '../lib/callAttempts.js';
 import { transcribeAudioBuffer, resolveSttApiKey } from '../lib/sttClient.js';
 import { readVapid } from '../lib/vapid.js';
+import { guardRateLimit } from '../lib/rateLimit.js';
 
 
 
@@ -59,6 +60,15 @@ export default async function handler(req, res) {
   if (!userId) return res.status(401).json({ error: 'Not signed in' });
 
   const action = req.query?.action || req.body?.action;
+  // Abuse brake on the actions that spend provider money. Polling/read
+  // actions (sessions, messages) are deliberately not limited.
+  const RATE_BUCKET = {
+    send: 'ai-chat', prepareCall: 'ai-chat', confirmCall: 'call-place',
+    sendImage: 'ai-media', transcribe: 'ai-media', speak: 'ai-media',
+    summarizeCall: 'ai-media', playground: 'playground',
+    'anam-session': 'ai-media', 'anam-avatar-create': 'ai-media',
+  }[action];
+  if (RATE_BUCKET && !guardRateLimit(res, userId, RATE_BUCKET)) return;
   switch (action) {
     case 'xmax-token': return xmaxTokenRoute(req, res, supabase, userId);
     case 'playground': return playgroundRoute(req, res, supabase, userId);
@@ -415,7 +425,30 @@ async function sendMessage(req, res, supabase, userId) {
   const userMsg = pending ? null : await insertMessage(supabase, userId, sessionId, 'user', text.trim(), null, msgSource);
   const newMessages = userMsg ? [userMsg] : [];
   let sessionSwitched = false;
-  const respond = (extra = {}) => res.status(200).json({ messages: newMessages, sessionId, isNewSession, sessionSwitched, ...extra });
+  // Memory/emotion commit on EVERY turn type, not only conversational
+  // replies: "Never mention the price, call Sam" is exactly the turn where
+  // the rule must persist. respond() runs the commit once, whichever path
+  // (call, retry, note, end-call, no-minutes, error) produced the reply.
+  let turnCommit = null;
+  let turnCommitted = false;
+  const respond = async (extra = {}) => {
+    if (!turnCommitted && !pending) {
+      turnCommitted = true;
+      try {
+        if (turnCommit) await turnCommit();
+        else {
+          // Early-return paths never built a turn context; still persist
+          // any fact/rule/forget the user just stated.
+          const ops = detectUserMemoryOperations(text.trim());
+          const candidates = [...ops.corrections, ...ops.newFacts];
+          if (candidates.length || ops.forgetTopics.length) {
+            await consolidateAndStoreMemories({ supabase, userId, candidates, forgetTopics: ops.forgetTopics });
+          }
+        }
+      } catch (err) { console.error('[memory] turn commit failed:', String(err?.message || err).slice(0, 160)); }
+    }
+    return res.status(200).json({ messages: newMessages, sessionId, isNewSession, sessionSwitched, ...extra });
+  };
 
   // "End the call" typed/spoken in chat ends THIS conversation's live call.
   // Scoped by the chat session id, never by "the most recent call overall",
@@ -439,7 +472,7 @@ async function sendMessage(req, res, supabase, userId) {
         : `I couldn't end the call with ${who}: ${result.error}. Use the End button on the call screen.`;
     }
     newMessages.push(await insertMessage(supabase, userId, sessionId, 'assistant', replyText, liveCall?.id || null, msgSource));
-    return respond();
+    return await respond();
   }
 
   // While a call from THIS chat is live, a typed message is a note for Emysa
@@ -453,7 +486,7 @@ async function sendMessage(req, res, supabase, userId) {
       const result = await sendCallNote(noteCall, text.trim());
       const replyText = callNoteReply(text, result); // one voice: the same "I" that is on the call
       newMessages.push(await insertMessage(supabase, userId, sessionId, 'assistant', replyText, noteCall.id, msgSource));
-      return respond();
+      return await respond();
     }
   }
 
@@ -465,13 +498,13 @@ async function sendMessage(req, res, supabase, userId) {
     const left = await minutesLeft(supabase, userId);
     if (left && left.remaining < 1) {
       newMessages.push(await insertMessage(supabase, userId, sessionId, 'assistant', NO_MINUTES_CHAT_REPLY, null, msgSource));
-      return respond({ noMinutes: true });
+      return await respond({ noMinutes: true });
     }
   }
 
   if (!pending && !hasConfiguredLlm(process.env)) {
     newMessages.push(await insertMessage(supabase, userId, sessionId, 'assistant', "I'm not fully set up yet — the assistant's API key hasn't been added on the server.", null, msgSource));
-    return respond();
+    return await respond();
   }
 
   let contacts;
@@ -499,6 +532,7 @@ async function sendMessage(req, res, supabase, userId) {
   }
   const recentHistory = (history || []).reverse();
   const { emotionState, memoryBundle, commitTurn } = turnContext || {};
+  if (commitTurn) turnCommit = () => commitTurn({});
 
   let chatMessages = null;
   if (!pending) {
@@ -563,7 +597,7 @@ async function sendMessage(req, res, supabase, userId) {
       console.error('assistant intent parse failed:', err);
       const detail = String(err?.message || err).slice(0, 220);
       newMessages.push(await insertMessage(supabase, userId, sessionId, 'assistant', `Sorry, I couldn't process that right now. (${detail})`, null, msgSource));
-      return respond();
+      return await respond();
     }
   }
 
@@ -613,12 +647,12 @@ async function sendMessage(req, res, supabase, userId) {
   }
   if (callChannel === 'whatsapp' && whatsappUnderMaintenance() && (intent.action === 'call' || intent.action === 'retry')) {
     newMessages.push(await insertMessage(supabase, userId, sessionId, 'assistant', WHATSAPP_MAINTENANCE_MESSAGE, null, msgSource));
-    return respond();
+    return await respond();
   }
   if (platformChoice.unsupported) {
     newMessages.push(await insertMessage(supabase, userId, sessionId, 'assistant',
       `The last call in this chat was on ${platformChoice.unsupported}, and I can't start those from here. Tell me which line to use (Phone, WhatsApp or Telegram) and I'll call.`, null, msgSource));
-    return respond();
+    return await respond();
   }
 
   if (intent.action === 'call' || intent.action === 'retry') {
@@ -642,7 +676,7 @@ async function sendMessage(req, res, supabase, userId) {
           ? 'Should I call on WhatsApp or your phone line?'
           : "You haven't set up a calling line yet. Open Profile, then Calling lines, to link WhatsApp or add a phone number.";
         newMessages.push(await insertMessage(supabase, userId, sessionId, 'assistant', ask, null, msgSource));
-        return respond();
+        return await respond();
       }
     }
     if (callChannel === 'phone' && !lines.phone) {
@@ -651,7 +685,7 @@ async function sendMessage(req, res, supabase, userId) {
           ? "Phone calling isn't set up on your account, so I'll only use WhatsApp. You can add a phone line in Profile, then Calling lines."
           : "Phone calling isn't set up on your account yet. Open Profile, then Calling lines, to add a number or link WhatsApp.",
         null, msgSource));
-      return respond();
+      return await respond();
     }
 
     if (intent.action === 'retry') {
@@ -702,7 +736,7 @@ async function sendMessage(req, res, supabase, userId) {
           // Ambiguous — ask instead of guessing which one to dial.
           const list = matches.map((c) => c.name).join(', ');
           newMessages.push(await insertMessage(supabase, userId, sessionId, 'assistant', `I've got a few contacts named like that — ${list}. Who do you mean?`, null, msgSource));
-          return respond();
+          return await respond();
         }
       }
     }
@@ -719,12 +753,12 @@ async function sendMessage(req, res, supabase, userId) {
           ? "I'm not sure who to call again yet — tell me who you'd like me to call."
           : "What number should I call? You can give me a phone number, or a name from your saved contacts.";
       newMessages.push(await insertMessage(supabase, userId, sessionId, 'assistant', msg, null, msgSource));
-      return respond();
+      return await respond();
     }
 
     if (callChannel === 'phone' && !intent.objective && !retryObjective) {
       newMessages.push(await insertMessage(supabase, userId, sessionId, 'assistant', `What would you like me to say to ${label}? Send your instructions and I'll prepare a summary before you tap Call Now.`, null, msgSource));
-      return respond();
+      return await respond();
     }
     // A retry keeps the objective of the call being repeated. The user's retry wording
     // ("try again") is a command to the app, never part of what the call is about; words
@@ -746,7 +780,7 @@ async function sendMessage(req, res, supabase, userId) {
       const gate = minutesGate(await minutesLeft(supabase, userId));
       if (!gate.ok) {
         newMessages.push(await insertMessage(supabase, userId, sessionId, 'assistant', gate.error, null, msgSource));
-        return respond();
+        return await respond();
       }
       // Fail fast, before the relay round-trip: WhatsApp/Telegram calls only
       // resolve to a real account with a full international number — no way
@@ -755,7 +789,7 @@ async function sendMessage(req, res, supabase, userId) {
       if (!/^\+[1-9]\d{7,14}$/.test(digitsOnly)) {
         const who = contact?.name ? `${contact.name}'s saved number (${toNumber})` : `That number (${toNumber})`;
         newMessages.push(await insertMessage(supabase, userId, sessionId, 'assistant', `${who} needs a country code to call on ${channelName} — e.g. +14155552671. Update the contact or give me the full number.`, null, msgSource));
-        return respond();
+        return await respond();
       }
       // Social calls get their own row in `calls` (not just social_calls) so
       // they use the SAME header-spinner / call-screen UI Twilio calls
@@ -805,7 +839,7 @@ async function sendMessage(req, res, supabase, userId) {
       const duplicate = await findDuplicateActiveCall(supabase, userId, callChannel, digitsOnly);
       if (duplicate) {
         newMessages.push(await insertMessage(supabase, userId, sessionId, 'assistant', `I'm already calling ${label} on ${channelName}.`, duplicate.id, msgSource));
-        return respond({ channelUsed: callChannel, callId: duplicate.id, toNumber: digitsOnly, contactName: contact?.name || null });
+        return await respond({ channelUsed: callChannel, callId: duplicate.id, toNumber: digitsOnly, contactName: contact?.name || null });
       }
 
       // One person = one conversation: if this number already has a chat, this
@@ -821,7 +855,7 @@ async function sendMessage(req, res, supabase, userId) {
         // Phase two is the only place a call is placed. A token works once per server
         // instance, so a double tap or a retried request cannot dial twice. A call that
         // is already ringing is caught by findDuplicateActiveCall above.
-        if (consumedPendingCalls.has(pending.nonce)) return respond({ channelUsed: callChannel, replayed: true });
+        if (consumedPendingCalls.has(pending.nonce)) return await respond({ channelUsed: callChannel, replayed: true });
         consumedPendingCalls.add(pending.nonce);
         if (consumedPendingCalls.size > 500) consumedPendingCalls.delete(consumedPendingCalls.values().next().value);
       } else {
@@ -834,13 +868,13 @@ async function sendMessage(req, res, supabase, userId) {
           intent: { action: intent.action, contactName: intent.contactName || null, phoneNumber: intent.phoneNumber || null, objective: intent.objective || null, channel: callChannel },
         });
         newMessages.push(await insertMessage(supabase, userId, sessionId, 'assistant', replyText, null, msgSource));
-        return respond({ pendingCall: { token, channel: callChannel, contactName: contact?.name || null, toNumber: digitsOnly }, channelUsed: callChannel });
+        return await respond({ pendingCall: { token, channel: callChannel, contactName: contact?.name || null, toNumber: digitsOnly }, channelUsed: callChannel });
       }
       const callRow = await createSocialRow();
       if (callRow?.duplicateOfAttempt) {
         // A simultaneous "try again" already created this attempt: report it, never dial twice.
         newMessages.push(await insertMessage(supabase, userId, sessionId, 'assistant', `I'm already calling ${label} on ${channelName}.`, callRow.id, msgSource));
-        return respond({ channelUsed: callChannel, callId: callRow.id, toNumber: digitsOnly, contactName: contact?.name || null });
+        return await respond({ channelUsed: callChannel, callId: callRow.id, toNumber: digitsOnly, contactName: contact?.name || null });
       }
       try {
         let platformCallId = null;
@@ -885,7 +919,7 @@ async function sendMessage(req, res, supabase, userId) {
         await supabase.from('social_calls').update({ status: 'ringing' })
           .eq('user_id', userId).eq('platform', callChannel).eq('peer_identifier', digitsOnly).eq('status', 'queued');
         newMessages.push(await insertMessage(supabase, userId, sessionId, 'assistant', `Calling ${label} on ${channelName} ${verb}.`, callRow.id, msgSource));
-        return respond({ channelUsed: callChannel, callId: callRow.id, toNumber: digitsOnly, contactName: contact?.name || null });
+        return await respond({ channelUsed: callChannel, callId: callRow.id, toNumber: digitsOnly, contactName: contact?.name || null });
       } catch (err) {
         const classification = classifyPlacementError(err);
         await markSocialRowFailed(callRow, err.message, classification);
@@ -898,14 +932,14 @@ async function sendMessage(req, res, supabase, userId) {
         }
         console.warn('[call-placement] failed', { callId: callRow?.id, scope: classification.scope, attemptState: classification.attemptState, status: err?.statusCode || null, fromRelay: !!err?.fromRelay, error: String(err?.message || '').slice(0, 200) });
         newMessages.push(await insertMessage(supabase, userId, sessionId, 'assistant', ownerMessageFor(classification, { label, channelName, reason: userError(err.message, null) }), callRow?.id || null, msgSource));
-        return respond({ channelUsed: callChannel });
+        return await respond({ channelUsed: callChannel });
       }
     }
 
     // Belt and braces: Twilio is only reachable on an explicit 'phone' line.
     if (callChannel !== 'phone') {
       newMessages.push(await insertMessage(supabase, userId, sessionId, 'assistant', "I couldn't work out which line to call on. Pick Phone, WhatsApp or Telegram and try again.", null, msgSource));
-      return respond();
+      return await respond();
     }
 
     // "Try again" is a command to the app, never an instruction for the call: a retry carries the instructions
@@ -921,7 +955,7 @@ async function sendMessage(req, res, supabase, userId) {
         summary: `I'll call ${label}. ${objective}`, label, mood,
       });
       newMessages.push(message);
-      return respond({ channelUsed: 'phone' });
+      return await respond({ channelUsed: 'phone' });
     } catch (err) {
       return res.status(400).json({ error: err.message });
     }
@@ -932,9 +966,10 @@ async function sendMessage(req, res, supabase, userId) {
   const { moodTag } = extractAndStripControlTags(rawReplyText);
   const inlineMood = intent.mood ? { emotion: String(intent.mood) } : moodTag;
   const finalEmotion = await commitTurn({ moodTag: inlineMood });
+  turnCommitted = true; // reply path already committed (with mood); respond() must not repeat it
 
   newMessages.push(await insertMessage(supabase, userId, sessionId, 'assistant', cleanText || 'Sorry, could you say that again?', null, msgSource));
-  return respond({
+  return await respond({
     endCall,
     emotionState: {
       primaryEmotion: finalEmotion.primaryEmotion,

@@ -128,8 +128,26 @@ def decay_emotion_state(state: EmotionState, now_ts: float | None = None) -> Emo
     )
 
 
-_DISTRESS_RE = re.compile(r"\b(stressed|worried|anxious|scared|sad|overwhelmed|exhausted|crying|hurt|lonely|grief|hospital|sick|terrible|awful|hard day|bad news|struggling|upset)\b", re.I)
-_FRUSTRATION_RE = re.compile(r"\b(frustrated|annoyed|angry|furious|broken|not working|stupid|useless|ugh|ridiculous|wrong again)\b", re.I)
+# Negation-aware appraisal (mirror of lib/emotionEngine.js): "not stressed"
+# and Pidgin "I no dey vex" must not read as the emotion they deny.
+_NEGATED_AFFECT_RE = re.compile(
+    r"\b(?:not|no|never|isn't|aren't|wasn't|don't|doesn't|didn't|can't|no\s+dey)\b[^.!?,;]{0,30}?"
+    r"\b(?:stressed|worried|anxious|scared|sad|overwhelmed|exhausted|crying|hurt|lonely|upset|"
+    r"frustrated|annoyed|angry|furious|funny|hilarious|excited|amazing|happy|grateful|vex|wahala)\b",
+    re.I,
+)
+_EMOTION_QUESTION_RE = re.compile(
+    r"\b(?:are|is|were|was) you (?:feeling )?(?:stressed|worried|anxious|scared|sad|upset|angry|happy)\b[^.!?]*\?",
+    re.I,
+)
+
+
+def strip_negated_affect(text: str) -> str:
+    return _EMOTION_QUESTION_RE.sub(" ", _NEGATED_AFFECT_RE.sub(" ", text or ""))
+
+
+_DISTRESS_RE = re.compile(r"\b(wahala|stressed|worried|anxious|scared|sad|overwhelmed|exhausted|crying|hurt|lonely|grief|hospital|sick|terrible|awful|hard day|bad news|struggling|upset)\b", re.I)
+_FRUSTRATION_RE = re.compile(r"\b(vex|frustrated|annoyed|angry|furious|broken|not working|stupid|useless|ugh|ridiculous|wrong again)\b", re.I)
 _HUMOUR_RE = re.compile(r"\b(haha|hehe|lol|lmao|funny|hilarious|joking|kidding|teasing)\b", re.I)
 _GRATITUDE_RE = re.compile(r"\b(thank you|thanks|appreciate|grateful|so helpful|sweet of you|kind of you)\b", re.I)
 _EXCITEMENT_RE = re.compile(r"\b(excited|amazing|incredible|great news|good news|finally|celebrate|yay|thrilled)\b", re.I)
@@ -146,7 +164,7 @@ def appraise_turn(
     now = now_ts if now_ts is not None else time.time()
     decayed = decay_emotion_state(state, now)
     dims = dict(decayed.dimensions)
-    text = (user_text or "").strip()
+    text = strip_negated_affect((user_text or "").strip())
 
     user_affect = "neutral"
     stimulus_intensity = 0.3

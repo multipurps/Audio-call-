@@ -3,6 +3,7 @@ import { LIVE_VOICES, liveVoiceById } from '../lib/liveVoices.js';
 import { liveVoicePreview } from '../lib/liveVoicePreview.js';
 import { agentRoute } from '../lib/agentRoute.js';
 import { getSecret } from '../lib/secrets.js';
+import { guardRateLimit } from '../lib/rateLimit.js';
 
 // The Voice & Language screen's API: the Standard (GPT-Live) voice choice and its previews,
 // and the Custom voice, which is the user's own xAI voice used through the Grok agent
@@ -11,6 +12,11 @@ export default async function handler(req, res) {
   const supabase = getServiceClient();
   const userId = await getAuthedUserId(req, supabase);
   if (!userId) return res.status(401).json({ error: 'Not signed in' });
+
+  // Voice cloning and previews spend provider money; prefs reads do not.
+  if ((req.query?.target === 'agent' && req.method !== 'GET') || req.query?.action === 'live-preview') {
+    if (!guardRateLimit(res, userId, 'voice-clone')) return;
+  }
 
   if (req.query?.target === 'agent') {
     const inworldKey = await getSecret(supabase, 'INWORLD_API_KEY');

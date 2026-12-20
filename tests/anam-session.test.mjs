@@ -38,7 +38,7 @@ test('the avatar prompt carries the brief and the honesty rule', () => {
   assert.match(p, /with Tunde/);
   assert.match(p, /Ask about Friday/);
   assert.match(p, /answer honestly/);
-  assert.match(buildAvatarPrompt(), /has not given a brief/);
+  assert.match(buildAvatarPrompt(), /No brief was given/);
 });
 
 test('route: GET refused; POST uses the person\'s own key and avatar and returns a token only', async () => {

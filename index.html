@@ -5,7 +5,7 @@
 
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,maximum-scale=1,user-scalable=no">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,maximum-scale=5">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="theme-color" content="#0b0b0b">
@@ -942,8 +942,11 @@ if ('serviceWorker' in navigator) { try { navigator.serviceWorker.register('/sw.
 </div>
 
 <div id="cookieBanner" class="cookieBanner hidden" role="dialog" aria-live="polite" aria-label="Cookies and privacy">
-  <p>By using Emysa, you consent to our use of first- and third-party cookies and similar technologies, such as local storage, to keep you signed in, remember your settings, enhance your experience, process payments, conduct analytics, and understand how the app is used. You also consent to our sharing of information about your use of Emysa with the service providers that help us run it. Please see our <button type="button" class="cookieLink" id="cookiePrivacyLink">Privacy Policy</button>.</p>
-  <button type="button" class="primaryBtn" id="cookieOk">OK</button>
+  <p>Emysa uses cookies and local storage to keep you signed in, remember settings, process payments, and understand how the app is used. See our <button type="button" class="cookieLink" id="cookiePrivacyLink">Privacy Policy</button>.</p>
+  <div class="cookieActions">
+    <button type="button" class="secondaryBtn" id="cookieEssential">Essential only</button>
+    <button type="button" class="primaryBtn" id="cookieOk">Accept</button>
+  </div>
 </div>
 
 <div class="sheetScreen hidden" id="sheet-terms">
@@ -1487,6 +1490,7 @@ if ('serviceWorker' in navigator) { try { navigator.serviceWorker.register('/sw.
       <button type="button" class="memoryFilterBtn" data-memory-type="semantic">Facts</button>
       <button type="button" class="memoryFilterBtn" data-memory-type="episodic">Episodes</button>
       <button type="button" class="memoryFilterBtn" data-memory-type="emotional">Relationship</button>
+      <button type="button" class="memoryFilterBtn" data-memory-type="instruction">Rules</button>
     </div>
     <form class="memoryAddForm" id="memoryAddForm">
       <input type="text" class="plainInput" id="memoryAddInput" maxlength="400" placeholder="Add a fact or preference for Emysa to remember…">

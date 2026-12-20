@@ -1,6 +1,7 @@
 import { getServiceClient, getAuthedUserId } from '../lib/supabaseAdmin.js';
 import { whatsappUnderMaintenance, WHATSAPP_MAINTENANCE_MESSAGE } from '../lib/whatsappMaintenance.js';
 import { minutesLeft, minutesGate } from '../lib/billing.js';
+import { guardRateLimit } from '../lib/rateLimit.js';
 import { resolveWhatsappStatus } from '../lib/whatsappStatus.js';
 import { attemptStateForProviderStatus } from '../lib/callAttempts.js';
 import { describeSocialCallEnd } from '../lib/socialCallEnd.js';
@@ -68,6 +69,15 @@ export default async function handler(req, res) {
     || ((action === 'call' || action === 'place-call') && req.body?.platform === 'whatsapp'))) {
     return res.status(503).json({ error: WHATSAPP_MAINTENANCE_MESSAGE, code: 'whatsapp_maintenance' });
   }
+
+  // Abuse brake on call placement and account linking. Status polling,
+  // hangup and WebRTC negotiation for a live call are not limited.
+  const RATE_BUCKET = {
+    call: 'call-place', 'place-call': 'call-place', 'whatsapp-fly-call': 'call-place',
+    'telegram-start': 'link-start', 'whatsapp-start': 'link-start',
+    'whatsapp-start-phone': 'link-start', 'signal-start': 'link-start',
+  }[action];
+  if (RATE_BUCKET && !guardRateLimit(res, userId, RATE_BUCKET)) return;
 
   try {
     switch (action) {

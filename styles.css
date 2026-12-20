@@ -1131,9 +1131,11 @@ dialog button:focus, dialog button:focus-visible, .callChannelMenu button:focus-
 .iosRowGlyph svg.phoneIc{width:32px; height:32px;}
 
 /* Cookie consent: sits above the login/home screens, below sheets so the Privacy Policy can open over it. */
-.cookieBanner{position:absolute; left:0; right:0; bottom:0; z-index:120; padding:18px 18px calc(18px + env(safe-area-inset-bottom, 0px)); background:var(--banner-bg); backdrop-filter:blur(18px); -webkit-backdrop-filter:blur(18px); border-top:1px solid var(--glass-border); border-radius:22px 22px 0 0; color:var(--text);}
+.cookieBanner{position:absolute; left:12px; right:12px; bottom:calc(12px + env(safe-area-inset-bottom, 0px)); z-index:120; max-width:520px; margin:0 auto; padding:14px 16px; background:var(--banner-bg); backdrop-filter:blur(18px); -webkit-backdrop-filter:blur(18px); border:1px solid var(--glass-border); border-radius:18px; color:var(--text); box-shadow:0 12px 32px rgba(0,0,0,0.35);}
 .cookieBanner.hidden{display:none;}
-.cookieBanner p{font-size:14px; line-height:1.5; margin:0 0 14px;}
+.cookieBanner p{font-size:13px; line-height:1.45; margin:0 0 12px;}
+.cookieActions{display:flex; gap:10px;}
+.cookieActions button{flex:1; min-height:44px;}
 .cookieLink{display:inline; padding:0; background:none; border:0; color:var(--accent); font:inherit; text-decoration:underline; cursor:pointer;}
 
 /* ---------- Get Started voice intro ---------- */

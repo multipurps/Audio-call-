@@ -1,5 +1,6 @@
 import { confirmCallPlan, saveCallPlan } from '../lib/callPlans.js';
 import { minutesLeft, minutesGate } from '../lib/billing.js';
+import { guardRateLimit } from '../lib/rateLimit.js';
 import { getServiceClient, getAuthedUserId } from '../lib/supabaseAdmin.js';
 import { endCallRow } from '../lib/callHangup.js';
 import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
@@ -92,6 +93,15 @@ export default async function handler(req, res) {
   if (!userId) return res.status(401).json({ error: 'Not signed in' });
 
   const action = req.query?.action || req.body?.action;
+
+  // Abuse brake on call placement / number actions. Polling, hangup, mute
+  // and monitor-token (listen-in) are deliberately not limited.
+  const RATE_BUCKET = {
+    create: 'call-place', 'app-call-start': 'call-place', 'app-call-brief': 'ai-media',
+    summarize: 'ai-media', 'line-verify-start': 'link-start', 'line-verify-resend': 'link-start',
+    'line-rent-buy': 'link-start',
+  }[action];
+  if (RATE_BUCKET && !guardRateLimit(res, userId, RATE_BUCKET)) return;
 
   switch (action) {
     // Legacy endpoint must not bypass script confirmation.

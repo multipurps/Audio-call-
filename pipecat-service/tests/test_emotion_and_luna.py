@@ -106,3 +106,18 @@ class TestLunaConfig:
         )
         assert "You are a terse PA." in custom
         assert "How you come across, underneath the technique" not in custom
+
+
+class TestNegationAwareAppraisal:
+    def test_not_stressed_is_not_distressed(self) -> None:
+        assert appraise_turn(EmotionState(), "I am not stressed at all").user_affect != "distressed"
+
+    def test_not_funny_is_not_playful(self) -> None:
+        assert appraise_turn(EmotionState(), "That was not funny").user_affect != "playful"
+
+    def test_pidgin_negation_and_distress(self) -> None:
+        assert appraise_turn(EmotionState(), "I no dey vex").user_affect != "frustrated"
+        assert appraise_turn(EmotionState(), "wahala dey today").user_affect == "distressed"
+
+    def test_genuine_distress_still_reads(self) -> None:
+        assert appraise_turn(EmotionState(), "I am stressed and overwhelmed").user_affect == "distressed"

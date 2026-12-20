@@ -375,3 +375,29 @@ class TestTranscriptTurnHook:
         log.note("contact", "hello there")
         assert [e["content"] for e in log.entries] == ["hello there"]
         await log.close()
+
+
+# --- Batch 3: standing instructions reach calls -----------------------------
+
+def test_standing_instructions_fetch_scopes_rules_and_skips_secrets():
+    rows = [
+        {"content": "Never mention the price", "memory_type": "instruction", "contact_id": None, "user_id": "u1", "status": "confirmed"},
+        {"content": "Greet Tunde in Yoruba", "memory_type": "instruction", "contact_id": "c1", "user_id": "u1", "status": "confirmed"},
+        {"content": "Greet Amara in Igbo", "memory_type": "instruction", "contact_id": "c2", "user_id": "u1", "status": "confirmed"},
+        {"content": "The api key is sk-1234567890abcdefghij", "memory_type": "instruction", "contact_id": None, "user_id": "u1", "status": "confirmed"},
+    ]
+    rest = FakeRest({"memories": rows})
+    out = asyncio.run(cc._fetch_standing_instructions(rest, user_id="u1", contact_id="c1", session_id="s1"))
+    assert out == ["Never mention the price", "Greet Tunde in Yoruba"]
+    # The query itself asks for instruction rows, confirmed only.
+    table, filters = rest.select_calls[0]
+    assert table == "memories"
+    assert filters["memory_type"] == "eq.instruction"
+    assert filters["status"] == "eq.confirmed"
+
+
+def test_standing_instructions_in_extra_context_labelled_as_rules():
+    ctx = make_context(standing_instructions=["Never mention the price"])
+    block = cc.build_extra_context(ctx)
+    assert "standing rules" in block
+    assert "Never mention the price" in block

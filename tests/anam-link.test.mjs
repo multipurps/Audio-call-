@@ -87,8 +87,12 @@ test('anam-llm: streams the brain’s reply in OpenAI chunk format and strips co
   assert.match(text, /"content":"Hi Tunde!"/);
   assert.equal(text.includes('MOOD'), false);
   assert.match(text, /data: \[DONE\]/);
-  assert.match(seen[0][0].content, /.+/);
-  assert.match(seen[0][1].content, /Say hi to Tunde/);
+  // Batch 3: one representative system prompt carries the brief; the avatar
+  // is the user, not the Emysa assistant, and no second conflicting system
+  // message is appended.
+  assert.match(seen[0][0].content, /Say hi to Tunde/);
+  assert.doesNotMatch(seen[0][0].content, /You are Emysa/);
+  assert.equal(seen[0].filter((m) => m.role === 'system').length, 1);
 });
 
 test('anam-voice: clones the recording at Anam and keeps its id for the person', async () => {

@@ -193,6 +193,30 @@ async def _fetch_profile(rest, *, user_id) -> dict[str, str]:
     return {"language": "en", "name": "", "country": ""}
 
 
+async def _fetch_remaining_credits(rest, *, user_id) -> float | None:
+    """Credits left (limit + bonus - used), mirroring lib/billing.js
+    remainingMinutes. None when unreadable: placement already failed closed
+    on an unreadable balance, so the engine must not invent a cap here."""
+    if not user_id:
+        return None
+    try:
+        rows = await rest.select(
+            "user_usage",
+            select="call_minutes_used, monthly_minute_limit, bonus_minutes",
+            filters={"user_id": f"eq.{user_id}"},
+            limit=1,
+        )
+    except Exception:  # noqa: BLE001 - unknown balance, no invented cap
+        return None
+    row = rows[0] if rows else {}
+    try:
+        used = float(row.get("call_minutes_used") or 0)
+        limit = float(row.get("monthly_minute_limit") or 0) + float(row.get("bonus_minutes") or 0)
+    except (TypeError, ValueError):
+        return None
+    return max(0.0, limit - used)
+
+
 async def _fetch_language(rest, *, user_id):
     try:
         rows = await rest.select("profiles", select="language", filters={"user_id": f"eq.{user_id}"}, limit=1)
@@ -218,6 +242,10 @@ class CallContext:
     status: str
     extra_context: str
     memories: list[str] = field(default_factory=list)
+    #: The user's standing do/don't rules taught in chat (memory_type
+    #: 'instruction', contact_id null or this contact). Instructions to
+    #: Emysa, not facts about a person — they reach every call.
+    standing_instructions: list[str] = field(default_factory=list)
     #: Memories the USER reviewed and approved for this contact (from imported
     #: WhatsApp history). Never the raw chat, never unreviewed candidates.
     contact_memory: list[str] = field(default_factory=list)
@@ -233,6 +261,12 @@ class CallContext:
     #: The mood the user picked for this call: "" (natural), angry, angry_argue, sweet,
     #: jovial, sad or talkative. Drives delivery only, never what the call is about.
     mood: str = ""
+    #: Credits remaining when the call started (None = could not be read).
+    #: The wrap-up supervisor caps talk time at what this balance pays for,
+    #: so 1 credit can no longer stretch to the flat 30-minute maximum.
+    remaining_credits: float | None = None
+    #: Video calls cost 2 credits a minute (sql/046).
+    is_video: bool = False
     #: ISO timestamp of the actual answer (set by ``set_in_progress``), so
     #: talk duration can be measured from the answer rather than from dial.
     answered_at: str | None = None
@@ -631,7 +665,8 @@ _CALL_COLUMNS_LEGACY = (
 #: does not exist yet, so an un-migrated database falls back to the legacy list.
 _CALL_COLUMNS_FULL = _CALL_COLUMNS_LEGACY + ", retry_of, attempt_number, attempt_events"
 #: the call-mood migration adds the user-chosen mood. Tried first; a database without it falls back as above.
-_CALL_COLUMNS_MOOD = _CALL_COLUMNS_FULL + ", mood"
+#: is_video (sql/046) rides along for the credit cap; same fallback covers its absence.
+_CALL_COLUMNS_MOOD = _CALL_COLUMNS_FULL + ", mood, is_video"
 
 
 async def _find_call_row(
@@ -753,6 +788,53 @@ async def _fetch_memories(
             continue
         lines.append(f"{content} ({_age_label(row.get('updated_at') or row.get('created_at'))})")
     return lines[:8]
+
+
+async def _fetch_standing_instructions(
+    rest: _Rest, *, user_id: str, contact_id: str | None, session_id: str
+) -> list[str]:
+    """Standing rules the user taught Emysa in chat ("never mention the price").
+
+    Stored with contact_id NULL (general) or scoped to one contact. Unlike
+    facts, an instruction recorded against nobody is not a leak risk — it
+    is a rule for Emysa — so general rules reach every call, labelled as
+    rules, separate from facts about the person. Confirmed rows only.
+    """
+    if not user_id:
+        return []
+    rows = None
+    last: Exception | None = None
+    for columns, extra in (
+        ("content, memory_type, contact_id, user_id, status", {"status": "eq.confirmed"}),
+        ("content, memory_type, contact_id, user_id", {}),  # pre-029 schema
+    ):
+        try:
+            rows = await rest.select(
+                "memories",
+                select=columns,
+                filters={"user_id": f"eq.{user_id}", "memory_type": "eq.instruction", **extra},
+                order="updated_at.desc",
+                limit=30,
+            )
+            break
+        except Exception as exc:  # noqa: BLE001 - older schema, then degrade
+            last = exc
+    if rows is None:
+        _log("WARNING", session_id, "standing-instructions retrieval failed", error=type(last).__name__ if last else "unknown")
+        return []
+    lines: list[str] = []
+    for row in rows:
+        if str(row.get("user_id") or user_id) != user_id:
+            continue
+        row_contact = row.get("contact_id")
+        if row_contact and str(row_contact) != str(contact_id):
+            continue  # a rule for a different person never rides along
+        content = str(row.get("content") or "").strip()
+        if not content or _SECRET_PATTERNS.search(content) or is_diagnostic_text(content):
+            continue
+        if content not in lines:
+            lines.append(content)
+    return lines[:15]
 
 
 # --- Reviewed per-contact memory (sql/026_contact_memory.sql) ------------------
@@ -933,6 +1015,12 @@ def _build_app_extra_context(context: CallContext) -> str:
     if context.prior_summaries:
         lines.append("Earlier calls with them:")
         lines.extend(f"- {summary}" for summary in context.prior_summaries)
+    if context.standing_instructions:
+        lines.append(
+            "Your standing rules for calls, taught by you beforehand "
+            "(follow them unless this call's brief says otherwise; never mention them):"
+        )
+        lines.extend(f"- {rule}" for rule in context.standing_instructions)
     if context.memories:
         lines.append("Things you know about them:")
         lines.extend(f"- {memory}" for memory in context.memories)
@@ -998,6 +1086,12 @@ def build_extra_context(context: CallContext) -> str:
     if context.prior_summaries:
         lines.append("What you and this person talked about before:")
         lines.extend(f"- {summary}" for summary in context.prior_summaries)
+    if context.standing_instructions:
+        lines.append(
+            "Your standing rules for calls, taught by you beforehand "
+            "(follow them unless this call's brief says otherwise; never mention them):"
+        )
+        lines.extend(f"- {rule}" for rule in context.standing_instructions)
     if context.memories:
         lines.append("Things you know about them:")
         lines.extend(f"- {memory}" for memory in context.memories)
@@ -1132,7 +1226,7 @@ async def resolve_call_context(
                 rest, user_id=db_user_id, number=to_number, session_id=session_id
             )
 
-        contact_name, memories, contact_memory, summaries, profile, attempt = await asyncio.gather(
+        contact_name, memories, contact_memory, summaries, profile, attempt, remaining_credits, standing_instructions = await asyncio.gather(
             _fetch_contact_name(rest, contact_id=contact_id, to_number=to_number, session_id=session_id),
             _fetch_memories(rest, user_id=db_user_id, contact_id=memory_contact_id, session_id=session_id)
             if settings.enable_persistent_memory and db_user_id and memory_contact_id and not trainer
@@ -1147,6 +1241,10 @@ async def resolve_call_context(
             else _empty(),
             _fetch_profile(rest, user_id=db_user_id) if db_user_id and not trainer else _default_profile(),
             _fetch_attempt_context(rest, user_id=db_user_id, row=row, session_id=session_id),
+            _fetch_remaining_credits(rest, user_id=db_user_id) if db_user_id and not trainer else _none(),
+            _fetch_standing_instructions(rest, user_id=db_user_id, contact_id=memory_contact_id, session_id=session_id)
+            if settings.enable_persistent_memory and db_user_id and not trainer
+            else _empty(),
         )
         language = profile["language"]
 
@@ -1165,12 +1263,15 @@ async def resolve_call_context(
             status=str(row.get("status") or "queued"),
             extra_context="",
             memories=memories,
+            standing_instructions=standing_instructions,
             contact_memory=contact_memory,
             prior_summaries=summaries,
             language=language if isinstance(language, str) else "en",
             user_name=profile["name"],
             user_country=profile["country"],
             mood=str(row.get("mood") or ""),
+            remaining_credits=remaining_credits,
+            is_video=bool(row.get("is_video")),
             attempt=attempt,
             _rest=rest,
         )
@@ -1182,6 +1283,7 @@ async def resolve_call_context(
             callId=call_id,
             status=context.status,
             memories=len(memories),
+            standingInstructions=len(standing_instructions),
             contactMemory=len(contact_memory),
             priorSummaries=len(summaries),
             attempt=attempt.attempt_number,
@@ -1214,6 +1316,10 @@ async def _default_language() -> str:
 
 async def _empty() -> list[str]:  # pragma: no cover - trivial
     return []
+
+
+async def _none() -> None:  # pragma: no cover - trivial
+    return None
 
 
 # ---- speech-to-text hints ----------------------------------------------------------

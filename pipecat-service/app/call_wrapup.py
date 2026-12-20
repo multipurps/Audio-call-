@@ -191,6 +191,46 @@ class FarewellTracker:
 
 # --------------------------------------------------------------------------- time budget plan
 
+#: Mirrors lib/billing.js MAX_CALL_SECONDS / callCapSeconds: 1 credit = 1
+#: audio minute, a video minute costs 2 credits (sql/046).
+MAX_CALL_SECONDS = 1800
+
+
+def credit_cap_secs(remaining_credits: float | None, *, is_video: bool = False) -> int | None:
+    """Talk seconds the balance can pay for, or None when unknown.
+
+    Unknown (balance could not be read) must not invent a cap — placement
+    already fails closed on an unreadable balance in the API. A known empty
+    balance caps at 1s so the supervisor wraps up immediately instead of
+    letting a call run on no credits.
+    """
+    if remaining_credits is None:
+        return None
+    try:
+        remaining = float(remaining_credits)
+    except (TypeError, ValueError):
+        return None
+    if remaining <= 0:
+        return 1
+    rate = 2 if is_video else 1
+    return max(1, min(MAX_CALL_SECONDS, int(remaining * 60 // rate)))
+
+
+def effective_budget_secs(
+    user_budget: int | None,
+    remaining_credits: float | None,
+    *,
+    is_video: bool = False,
+    global_max_secs: float | None = None,
+) -> int | None:
+    """The tightest of: the user's own time budget, what their credits pay
+    for, and the service-wide maximum call length."""
+    caps = [c for c in (user_budget, credit_cap_secs(remaining_credits, is_video=is_video)) if c]
+    if global_max_secs:
+        caps.append(int(global_max_secs))
+    return min(caps) if caps else None
+
+
 class WrapUpPlan:
     """Stages for a time budget, measured in talk seconds since the answer."""
 

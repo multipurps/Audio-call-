@@ -18,6 +18,7 @@ import { installOverlayStacking } from './lib/overlayStack.js';
 import { fileToWavBase64, looksLikeAudio, CLIP_MIN_SECONDS, CLIP_MAX_SECONDS } from './lib/voiceClip.js';
 import { pickFirstCallChannel, firstCallPrompt, firstCallExplainer } from './lib/firstCall.js';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+import { parseOAuthReturnError } from './lib/oauthReturn.js';
 
 // Installed PWAs (especially iOS "Add to Home Screen") can keep showing a
 // stale build after a new deploy, since there's no browser reload gesture
@@ -286,6 +287,18 @@ $('signupSubmit').addEventListener('click', async () => {
   if (error) { $('signupHint').textContent = error.message; return; }
   $('signupHint').textContent = 'Check your email to confirm your account, then sign in.';
 });
+
+// A failed OAuth return (expired state after a slow 2-Step Verification)
+// lands here with error params. Show the Login panel with a human message
+// and clean the URL, instead of a silent signed-out screen.
+(function handleOAuthReturnError() {
+  const failure = parseOAuthReturnError(window.location.search, window.location.hash);
+  if (!failure) return;
+  history.replaceState(null, '', window.location.pathname);
+  showAuthPanel('Login');
+  const hint = $('loginHint');
+  if (hint) hint.textContent = failure.message;
+})();
 
 $('loginGoogle').addEventListener('click', () => supabase.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: window.location.origin + '/index.html' } }));
 $('signupGoogle').addEventListener('click', () => supabase.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: window.location.origin + '/index.html' } }));
@@ -5114,6 +5127,10 @@ document.querySelectorAll('[data-close-sheet]').forEach((btn) => btn.addEventLis
 
 $('termsBtn').addEventListener('click', () => openSheet('sheet-terms'));
 $('privacyBtn').addEventListener('click', () => openSheet('sheet-privacy'));
+// Deep links from the landing page footer: /index.html#terms and #privacy open
+// the matching legal sheet, signed in or not.
+if (window.location.hash === '#terms') openSheet('sheet-terms');
+else if (window.location.hash === '#privacy') openSheet('sheet-privacy');
 // TikTok: videos and tutorials from the account, embedded here. TikTok's script is only fetched when this is opened.
 function openTikTok() {
   openSheet('sheet-tiktok');
@@ -5353,6 +5370,7 @@ const MEMORY_TYPE_LABEL = {
   episodic: 'Episode',
   emotional: 'Relationship',
   working: 'Working',
+  instruction: 'Rule',
 };
 
 
@@ -5682,6 +5700,12 @@ async function loadMemories() {
     badge.dataset.type = memType;
     badge.textContent = MEMORY_TYPE_LABEL[memType] || 'Fact';
     metaRow.appendChild(badge);
+    if (m.status && m.status !== 'confirmed') {
+      const statusEl = document.createElement('div');
+      statusEl.className = 'memoryContact';
+      statusEl.textContent = m.status === 'uncertain' ? 'Uncertain — not used on calls' : m.status;
+      metaRow.appendChild(statusEl);
+    }
     if (m.contactName) {
       const contactEl = document.createElement('div');
       contactEl.className = 'memoryContact';
@@ -7274,11 +7298,14 @@ async function askNotificationsOnInstall() {
   try { consented = !!localStorage.getItem(COOKIE_CONSENT_KEY); } catch {}
   const banner = $('cookieBanner');
   $('cookiePrivacyLink').addEventListener('click', () => openSheet('sheet-privacy'));
-  $('cookieOk').addEventListener('click', () => {
-    try { localStorage.setItem(COOKIE_CONSENT_KEY, new Date().toISOString()); } catch {}
+  const choose = (choice) => {
+    try { localStorage.setItem(COOKIE_CONSENT_KEY, JSON.stringify({ choice, at: new Date().toISOString() })); } catch {}
     banner.classList.add('hidden');
-    askNotificationsOnInstall();
-  });
+    // Only the full-accept tap doubles as the installed-app notification ask.
+    if (choice === 'accept') askNotificationsOnInstall();
+  };
+  $('cookieOk').addEventListener('click', () => choose('accept'));
+  $('cookieEssential')?.addEventListener('click', () => choose('essential'));
   if (!consented) banner.classList.remove('hidden');
   else if (notificationsAskable()) document.addEventListener('pointerup', askNotificationsOnInstall, { once: true });
 })();

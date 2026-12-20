@@ -42,5 +42,6 @@ test('playground tick bills elapsed server time', async () => {
   const a = fake({ remaining: 10, row: { id: 'x', created_at: created, answered_at: created, status: 'in_progress' } }); const r = mkRes();
   await playgroundRoute({ method: 'POST', body: { op: 'tick', id: '11111111-1111-1111-1111-111111111111' } }, r, a.supabase, 'u1');
   assert.equal(r.code, 200);
-  assert.ok(a.calls.updates[0].duration_seconds >= 95 && a.calls.updates[0].duration_seconds <= 97);
+  const tick = a.calls.updates.find((u) => u.duration_seconds !== undefined);
+  assert.ok(tick.duration_seconds >= 95 && tick.duration_seconds <= 97);
 });

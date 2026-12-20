@@ -49,6 +49,7 @@ export default async function handler(req, res) {
           importance: norm.importance,
           contact_id: norm.contact_id,
           contactName: m.contacts?.name || null,
+          status: norm.status || 'confirmed',
           source_call_id: norm.source_call_id,
           created_at: norm.created_at,
           updated_at: norm.updated_at,
@@ -90,6 +91,10 @@ export default async function handler(req, res) {
     if (!clean) {
       return res.status(400).json({ error: 'Memory is too short or invalid.' });
     }
+    if (contact_id) {
+      const { data: owned } = await supabase.from('contacts').select('id').eq('id', contact_id).eq('user_id', userId).maybeSingle();
+      if (!owned) return res.status(404).json({ error: 'Contact not found' });
+    }
     const result = await consolidateAndStoreMemories({
       supabase,
       userId,
@@ -130,9 +135,29 @@ export default async function handler(req, res) {
     const id = req.body?.id || req.query?.id;
     const clearAll = Boolean(req.body?.clearAll || req.query?.clearAll === 'true' || req.query?.all === '1');
     if (clearAll) {
-      const { error } = await supabase.from('memories').delete().eq('user_id', userId);
-      if (error) return res.status(500).json({ error: error.message });
-      return res.status(200).json({ ok: true, cleared: true });
+      // "Clear all memories" must mean all of them: general memories,
+      // reviewed contact memories, imported-chat chunks/exports and the
+      // emotional state (incl. rumination snippets) — not one table while
+      // the rest survive. Each delete is scoped to this user; a missing
+      // table (unapplied migration) is skipped, a real error is reported.
+      // Original export files in storage go too, not just their rows.
+      try {
+        const { data: imports } = await supabase.from('whatsapp_imports')
+          .select('storage_path, chat_text_path').eq('user_id', userId);
+        const paths = (imports || []).flatMap((r) => [r.storage_path, r.chat_text_path]).filter(Boolean);
+        if (paths.length) await supabase.storage.from('whatsapp-imports').remove(paths);
+      } catch { /* unapplied migration / no bucket: rows below still clear */ }
+      const tables = ['memories', 'contact_memories', 'whatsapp_import_chunks', 'whatsapp_imports', 'user_emotional_states'];
+      const cleared = [];
+      for (const table of tables) {
+        const { error } = await supabase.from(table).delete().eq('user_id', userId);
+        if (error) {
+          if (/does not exist|not find the table|schema cache/i.test(error.message || '')) continue;
+          return res.status(500).json({ error: error.message, cleared });
+        }
+        cleared.push(table);
+      }
+      return res.status(200).json({ ok: true, cleared: true, tables: cleared });
     }
     if (!id) return res.status(400).json({ error: 'id required' });
     const { error } = await supabase.from('memories').delete().eq('id', id).eq('user_id', userId);

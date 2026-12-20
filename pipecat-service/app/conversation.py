@@ -40,7 +40,7 @@ from typing import Any, Awaitable, Callable
 from loguru import logger
 
 from app.call_context import CallContext, TranscriptLog, fetch_voice_prefs, resolve_call_context, stt_keyterms
-from app.call_wrapup import WrapUpSupervisor, parse_time_budget
+from app.call_wrapup import WrapUpSupervisor, effective_budget_secs, parse_time_budget
 from app.config import Settings, normalise_live_voice
 from app.global_config import call_mode, fetch_global_block, trainer_engine
 from app.monitor import DIRECTION_CALLER, DIRECTION_EMYSA, get_hub
@@ -1262,9 +1262,18 @@ class CallConversation(_BaseConversation):
     def _arm_wrapup(self, context: Any) -> None:
         """Read the user's time budget from the call's brief and attach the supervisor to the transcript."""
         settings = self._settings
-        budget = None
+        user_budget = None
         if settings.enforce_time_budget:
-            budget = parse_time_budget(f"{getattr(context, 'instructions', '')}\n{getattr(context, 'objective', '')}")
+            user_budget = parse_time_budget(f"{getattr(context, 'instructions', '')}\n{getattr(context, 'objective', '')}")
+        # Credit cap applies whether or not the user's own time budget is
+        # enforced: talk time is bounded by the balance at call start (and
+        # the service-wide maximum), so 1 credit cannot run 30 minutes.
+        budget = effective_budget_secs(
+            user_budget,
+            getattr(context, "remaining_credits", None),
+            is_video=bool(getattr(context, "is_video", False)),
+            global_max_secs=settings.max_call_seconds,
+        )
         self._wrapup = WrapUpSupervisor(
             budget_secs=budget,
             farewell_enabled=settings.farewell_hangup,
