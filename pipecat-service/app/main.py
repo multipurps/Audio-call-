@@ -45,7 +45,7 @@ from loguru import logger
 
 from app.config import ConfigError, Settings, load_settings
 from app.logging_setup import configure_logging
-from app.pipeline import validate_pipeline_configuration
+from app.persona import validate_voice_configuration
 from app.protocol import ProtocolError
 from app.session import CapacityError, SessionRegistry
 from app.transport import AcafBridge
@@ -63,7 +63,7 @@ class ServiceState:
         self.started_at = time.monotonic()
         self.shutting_down = False
         self.active_bridges: set[AcafBridge] = set()
-        self._readiness = validate_pipeline_configuration(settings)
+        self._readiness = validate_voice_configuration(settings)
 
     @property
     def readiness(self) -> dict[str, Any]:

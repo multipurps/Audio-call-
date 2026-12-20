@@ -4,7 +4,7 @@ import types
 
 import pytest
 
-import app.grok_conversation as gc
+import app.agent_conversation as gc
 
 U = "11111111-1111-1111-1111-111111111111"
 
@@ -41,12 +41,18 @@ def settings():
     return types.SimpleNamespace(supabase_url="https://x.supabase.co", supabase_service_role_key="srv", mock_mode=False)
 
 
-async def test_a_missing_provider_column_does_not_stop_calls_and_means_grok():
+async def test_a_missing_provider_column_row_is_dropped_provider_not_grok():
     Rest.missing_provider = True
     Rest.rows = [{"voice_id": "eve", "active": True, "provider": "grok"}]
-    link = await gc.fetch_agent_link(settings(), U, "s")
-    assert (link.provider, link.voice_id) == ("grok", "eve")
+    with pytest.raises(RuntimeError, match="dropped"):
+        await gc.fetch_agent_link(settings(), U, "s")
     assert Rest.selects == ["voice_id,active,provider", "voice_id,active"]
+
+
+async def test_a_grok_row_is_refused_honestly():
+    Rest.rows = [{"voice_id": "eve", "active": True, "provider": "grok"}]
+    with pytest.raises(RuntimeError, match="dropped"):
+        await gc.fetch_agent_link(settings(), U, "s")
 
 
 async def test_a_missing_provider_column_with_no_agent_row_is_standard_gpt_live():

@@ -1,6 +1,6 @@
 // One identity model for EVERY call: the person who set the call up is the
 // speaker; Emysa is infrastructure. The WhatsApp/Telegram service carries these
-// rules in Python (pipecat-service/app/pipeline.py); the Twilio relays carry them
+// rules in Python (pipecat-service/app/persona.py); the Twilio relays carry them
 // from server/representative.js. These tests fail if either side drifts.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -46,7 +46,7 @@ test('rules: no relay phrasing, no assistant openers, honest only if sincerely a
 });
 
 test('Python and Node carry the same identity sentences', () => {
-  const py = flat(read('pipecat-service/app/pipeline.py'));
+  const py = flat(read('pipecat-service/app/persona.py'));
   const node = flat(representativeRules().join(' ') + ' ' + speakerSituation({ userName: 'Ada' }));
   for (const phrase of [
     'not a message to relay, not a script, and not a request made to you',

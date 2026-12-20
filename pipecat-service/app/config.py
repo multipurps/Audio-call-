@@ -54,11 +54,12 @@ OPENAI_COMPATIBLE_BASE_URLS = {
 DEFAULT_STT_MODEL = "gpt-4o-mini-transcribe"
 DEFAULT_LLM_MODEL = "gpt-6-luna"
 
-#: Call engines. "live" = OpenAI GPT-Live (one speech-to-speech model: it listens,
-#: thinks, speaks and writes the transcript). "classic" = STT -> LLM -> Fish TTS.
-#: "auto" (default) = GPT-Live, except a call that carries the user's cloned voice
-#: (hello.voiceId) stays on "classic", because only Fish can speak a clone.
-CALL_ENGINES = ("auto", "live", "classic")
+#: Call engines. Speech-to-speech only (Raven, 2026-12-20): "live" = OpenAI
+#: GPT-Live for preset voices; the cloned voice runs on Inworld (chosen before
+#: this is consulted). The classic STT -> LLM -> Fish pipeline and Grok were
+#: dropped and must never be selected again: "classic" is rejected at startup
+#: so a stale env var fails loudly instead of resurrecting them.
+CALL_ENGINES = ("auto", "live")
 DEFAULT_CALL_ENGINE = "auto"
 DEFAULT_LIVE_MODEL = "gpt-live-1"
 
@@ -126,16 +127,11 @@ class ConfigError(RuntimeError):
 
 
 def _normalise_stt_provider(value: str | None) -> str:
-    """The configured STT provider. Deepgram was removed: a deployment that still has
-    ASSISTANT_STT_PROVIDER=deepgram set boots on OpenAI STT (gpt-4o-mini-transcribe) with a
-    warning instead of refusing to start, so a stale env var cannot take every call down."""
-    provider = (value or DEFAULT_STT_PROVIDER).strip().lower() or DEFAULT_STT_PROVIDER
-    if provider == "deepgram":
-        from loguru import logger
-
-        logger.warning("ASSISTANT_STT_PROVIDER=deepgram is no longer supported; using openai STT")
-        return "openai"
-    return provider
+    """The configured STT provider. Deepgram was dropped (transcript quality):
+    a stale ASSISTANT_STT_PROVIDER=deepgram is rejected by validate() with a
+    clear message instead of silently remapping, so no deployment can drift
+    back onto it unnoticed."""
+    return (value or DEFAULT_STT_PROVIDER).strip().lower() or DEFAULT_STT_PROVIDER
 
 
 def _env(env: Mapping[str, str], key: str, default: str | None = None) -> str | None:
@@ -230,7 +226,7 @@ class Settings:
     #: reasoning_effort sent to OpenAI reasoning models (gpt-5+/gpt-6). "none"
     #: keeps voice turns fast; "" disables sending it (e.g. non-reasoning models).
     llm_reasoning_effort: str = "none"
-    #: auto | live | classic -- see CALL_ENGINES.
+    #: auto | live -- see CALL_ENGINES. "classic" is rejected.
     call_engine: str = DEFAULT_CALL_ENGINE
     #: Stream caller audio to OpenAI while they speak (True) instead of one
     #: transcription request per utterance (False, the previous behaviour).
@@ -248,13 +244,12 @@ class Settings:
     #: same Luna model the classic path uses (ASSISTANT_LLM_MODEL).
     live_backend_model: str | None = None
     #: How long after the callee answers a GPT-Live session may take to start before
-    #: the call falls back to the classic engine.
+    #: the call is ended honestly (there is no classic fallback any more).
     live_start_timeout_secs: float = 8.0
     tts_provider: str = DEFAULT_TTS_PROVIDER
     tts_voice_id: str | None = None
-    #: True when tts_voice_id came from THIS call's hello (the user's own cloned
-    #: voice) rather than the ASSISTANT_TTS_VOICE_ID default. Only a clone forces
-    #: the classic engine, because only Fish can speak it.
+    #: True when tts_voice_id came from THIS call's hello. Legacy field kept for
+    #: config compatibility; the cloned voice runs on Inworld, never classic.
     tts_voice_is_per_call: bool = False
     #: Fish speech speed (0.5-2.0) and volume in dB (-20..20). Calmer and
     #: quieter than Fish's defaults, which sounded rushed and loud on calls.
@@ -272,8 +267,6 @@ class Settings:
     # -- credentials -----------------------------------------------------
     openai_api_key: str | None = field(default=None, repr=False)
     luna_api_key: str | None = field(default=None, repr=False)
-    #: xAI API key for the Grok speech-to-speech agent. Server-side only; never sent to the app.
-    xai_api_key: str | None = field(default=None, repr=False)
     #: Inworld API key for the Custom (cloned) voice agent. Server-side only.
     inworld_api_key: str | None = field(default=None, repr=False)
     #: The language model behind the Custom voice, as Inworld names it (e.g. "openai/gpt-4o-mini").
@@ -337,7 +330,6 @@ class Settings:
             self.bridge_secret,
             self.openai_api_key,
             self.luna_api_key,
-            self.xai_api_key,
             self.inworld_api_key,
             self.supabase_service_role_key,
         )
@@ -460,12 +452,13 @@ class Settings:
         return self.openai_api_key or self.luna_api_key
 
     def engine_for_call(self) -> str:
-        """Which engine runs a call: "live" (GPT-Live) or "classic" (mock mode only).
+        """Which engine runs a call: always "live" (GPT-Live).
 
-        The Custom voice runs on the Grok agent, which is chosen before this is
-        consulted. Every other call is GPT-Live. There is no fallback between them.
+        The Custom (cloned) voice runs on Inworld, chosen before this is
+        consulted. Mock mode uses MockConversation, not a classic pipeline.
+        There is no fallback to the dropped classic/Grok/Fish paths.
         """
-        return "classic" if self.mock_mode else "live"
+        return "live"
 
     def resolved_llm_base_url(self) -> str:
         return (
@@ -548,7 +541,6 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
         tts_model=_env(env, "ASSISTANT_TTS_MODEL"),
         openai_api_key=_env(env, "OPENAI_API_KEY"),
         luna_api_key=luna_key,
-        xai_api_key=_env(env, "XAI_API_KEY"),
         inworld_api_key=_env(env, "INWORLD_API_KEY"),
         inworld_model=_env(env, "INWORLD_REALTIME_MODEL"),
         latency_log=_env_bool(env, "ASSISTANT_LATENCY_LOG", True),

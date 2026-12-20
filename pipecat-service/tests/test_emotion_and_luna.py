@@ -14,7 +14,7 @@ from app.emotion import (
     format_emotion_state_block,
     should_end_call,
 )
-from app.pipeline import build_system_prompt
+from app.persona import build_system_prompt
 
 
 class TestEmotionEngine:

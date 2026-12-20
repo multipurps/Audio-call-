@@ -1,8 +1,13 @@
-"""A call on the Grok speech-to-speech agent, with the app's own instructions and the chosen voice.
+"""A call on the Inworld speech-to-speech agent (the user's cloned voice).
 
-Used when the user has chosen the Agent voice (table user_agents, active = true). Same
-instructions GPT-Live gets (one brain). Caller audio goes up as it arrives; agent audio is
-paced back; an interruption drops queued agent audio; transcripts go to the call record.
+Used when the user has chosen their Custom voice (table user_agents,
+provider=inworld, active = true). Same instructions GPT-Live gets (one
+brain); our own model writes replies, Inworld hears/turns/speaks. The
+greeting is held until the callee answers (note_call_active) so it is never
+spoken into ringing and lost. Caller audio goes up as it arrives once
+answered; agent audio is paced back; an interruption drops queued agent
+audio; transcripts go to the call record. Grok was dropped (2026-12-20):
+a non-Inworld agent row is an honest error, never a silent reroute.
 """
 
 from __future__ import annotations
@@ -20,7 +25,6 @@ from app.config import Settings
 from app.conversation import PacedAudioSender
 from app.call_wrapup import is_hard_cue
 from app.emotion import should_end_call
-from app.grok_realtime import END_CALL_TOOL, GrokRealtimeClient, build_session_update
 from app.inworld_realtime import InworldRealtimeClient, build_inworld_session
 from app.monitor import DIRECTION_CALLER, DIRECTION_EMYSA, get_hub
 from app.own_brain import HANGUP_RULES as BRAIN_HANGUP_RULES
@@ -37,9 +41,14 @@ MAX_CONSECUTIVE_AGENT_ERRORS = 3
 SPEAK_DONE_TIMEOUT_SECS = 12.0
 # An error right after we cancelled speech is the provider answering the cancel, not a failed reply.
 CANCEL_ERROR_GRACE_SECS = 1.5
-# Grok hangs up by calling end_call: after the model's goodbye (the response that follows the call)
-# has finished. If that never completes, the call still ends after this long.
-END_CALL_RESPONSE_TIMEOUT_SECS = 8.0
+# Silence: after this long with no caller turn and nothing being spoken, a
+# gentle check-in; after max_silent_turns check-ins, wrap up and hang up.
+SILENCE_CHECKIN_SECS = 12.0
+SILENCE_CHECKIN_LINES = (
+    "Hello? Are you still there?",
+    "I can wait a moment — just say when you're ready.",
+    "I'll let you go for now. Talk soon.",
+)
 # The greeting is not interrupted by anything the caller's microphone picks up: call start-up noise and
 # the greeting's own echo used to be heard as the caller talking, which cancelled the greeting before a
 # word was played and produced a made-up first turn. Caller audio is held back until the greeting has
@@ -55,11 +64,11 @@ BRAIN_FALLBACK_LINE = "Sorry, I lost my train of thought. Could you say that aga
 @dataclass(frozen=True)
 class AgentLink:
     voice_id: str | None
-    provider: str  # 'grok' (Live presets) or 'inworld' (Custom clones)
+    provider: str  # always 'inworld' (Custom clones); Grok was dropped
 
 
 async def fetch_agent_link(settings: Settings, user_id: str | None, session_id: str) -> AgentLink | None:
-    """The user's Custom (Grok) choice, or None when they use a Standard voice. A failed read raises."""
+    """The user's Custom (Inworld clone) choice, or None for Standard. A failed read raises."""
     url = getattr(settings, "supabase_url", None)
     service_key = getattr(settings, "supabase_service_role_key", None)
     if getattr(settings, "mock_mode", False) or not user_id or not url or not service_key:
@@ -71,9 +80,8 @@ async def fetch_agent_link(settings: Settings, user_id: str | None, session_id: 
             rows = await rest.select("user_agents", select="voice_id,active,provider", filters=filters, limit=1)
         except Exception as exc:  # noqa: BLE001
             # This lookup runs on EVERY call. If the provider column has not been added to the
-            # database yet (HTTP 400, "column ... does not exist"), a missing column must not
-            # stop every call from connecting: read without it. Before the column exists the only
-            # agent is Grok, so that is what such a row means. Any other failure still raises.
+            # database yet (HTTP 400, "column ... does not exist"), read without it; such a
+            # row predates Inworld clones, so it is treated as dropped-provider below.
             if "HTTP 400" not in str(exc) or "provider" not in str(exc):
                 raise
             logger.warning("user_agents.provider column missing; reading without it session=%s", session_id)
@@ -85,31 +93,13 @@ async def fetch_agent_link(settings: Settings, user_id: str | None, session_id: 
         await rest.aclose()
     if not rows:
         return None
-    provider = "inworld" if rows[0].get("provider") == "inworld" else "grok"
-    return AgentLink(voice_id=str(rows[0]["voice_id"]) if rows[0].get("voice_id") else None, provider=provider)
+    if rows[0].get("provider") != "inworld":
+        # Grok presets were dropped. Never silently reroute a chosen voice to
+        # GPT-Live or resurrect Grok: fail honestly so the user reselects.
+        logger.error("agent provider %r was dropped session=%s; call not connected", rows[0].get("provider"), session_id)
+        raise RuntimeError("the chosen voice provider was dropped; choose your cloned voice or a Standard voice")
+    return AgentLink(voice_id=str(rows[0]["voice_id"]) if rows[0].get("voice_id") else None, provider="inworld")
 
-
-async def resolve_xai_key(settings: Settings) -> str | None:
-    """The xAI key: the one saved in admin (app_secrets) first, then the server setting. Cached a minute."""
-    now = time.monotonic()
-    if _KEY_CACHE["value"] and now - _KEY_CACHE["at"] < _KEY_TTL_SECS:
-        return _KEY_CACHE["value"]
-    saved = None
-    url = getattr(settings, "supabase_url", None)
-    service_key = getattr(settings, "supabase_service_role_key", None)
-    if not getattr(settings, "mock_mode", False) and url and service_key:
-        rest = _Rest(url, service_key, timeout_secs=4.0)
-        try:
-            rows = await rest.select("app_secrets", select="value", filters={"name": "eq.XAI_API_KEY"}, limit=1)
-            if rows and rows[0].get("value"):
-                saved = str(rows[0]["value"]).strip()
-        except Exception:  # noqa: BLE001 - fall back to the server setting
-            saved = None
-        finally:
-            await rest.aclose()
-    value = saved or getattr(settings, "xai_api_key", None) or None
-    _KEY_CACHE.update(value=value, at=now)
-    return value
 
 
 async def resolve_inworld_key(settings: Settings) -> str | None:
@@ -139,8 +129,8 @@ async def resolve_inworld_key(settings: Settings) -> str | None:
 _INWORLD_KEY_CACHE: dict[str, Any] = {"value": None, "at": 0.0}
 
 
-class GrokAgentConversation:
-    """One call on the Grok agent. Same shape as the other conversations the bridge drives."""
+class AgentConversation:
+    """One call on the Inworld cloned-voice agent. Same shape as the other conversations."""
 
     def __init__(
         self,
@@ -156,11 +146,13 @@ class GrokAgentConversation:
         voice_id: str | None,
         opening_cue: str | None = None,
         transcript: Any = None,
-        provider: str = "grok",
+        provider: str = "inworld",
         language: str | None = None,
         brain: Any = None,
         on_end_call: Callable[[], None] | None = None,
     ) -> None:
+        if provider != "inworld":
+            raise ValueError(f"agent provider {provider!r} was dropped; only Inworld clones remain")
         self._settings = settings
         self._provider = provider
         self._session_id = session_id
@@ -170,7 +162,7 @@ class GrokAgentConversation:
         # With no fixed greeting, the model opens the call itself, guided by this stage direction and its brief.
         self._opening_cue = opening_cue
         # Our own model writes the replies when one is given (Inworld only hears, takes turns and speaks).
-        self._brain = brain if provider == "inworld" else None
+        self._brain = brain
         self._prompt = prompt
         # Hanging up: the call conversation passes this in; it ends the call once the goodbye has played.
         self._on_end_call = on_end_call
@@ -178,23 +170,19 @@ class GrokAgentConversation:
         self._last_user_text = ""
         self._cues: list[str] = []          # wrap-up cues for Luna's next reply (time budget)
         self._cue_task: asyncio.Task[None] | None = None
-        self._ending_after_done = False     # Grok called end_call: hang up when its goodbye is done
-        self._end_skip_dones = 0            # response.done events to let pass first (the one that carried the call)
         self._spoke_this_response = False   # the response in progress has produced audio (a goodbye)
-        self._end_timer: asyncio.Task[None] | None = None
-        if provider == "inworld":
-            model = getattr(settings, "inworld_model", None)
-            extra = {"model": model} if model else {}
-            self._session_update = build_inworld_session(
-                instructions=prompt, voice_id=voice_id, rate=settings.bridge_sample_rate,
-                own_llm=self._brain is not None, language=language, **extra,
-            )
-        else:
-            self._session_update = build_session_update(
-                instructions=prompt, voice_id=voice_id, rate=settings.bridge_sample_rate,
-                end_call_tool=on_end_call is not None,
-            )
-        self._client: GrokRealtimeClient | None = None
+        model = getattr(settings, "inworld_model", None)
+        extra = {"model": model} if model else {}
+        self._session_update = build_inworld_session(
+            instructions=prompt, voice_id=voice_id, rate=settings.bridge_sample_rate,
+            own_llm=self._brain is not None, language=language, **extra,
+        )
+        self._client: InworldRealtimeClient | None = None
+        self._greeted = False
+        self._answered_at: float | None = None
+        self._last_activity_at: float | None = None
+        self._silent_checks = 0
+        self._silence_task: asyncio.Task[None] | None = None
         self._task: asyncio.Task[None] | None = None
         self._stopped = False
         self._warned_rate = False
@@ -229,32 +217,20 @@ class GrokAgentConversation:
         )
 
     async def start(self) -> None:
-        if self._provider == "inworld":
-            key = await resolve_inworld_key(self._settings)
-            if not key:
-                raise RuntimeError("the Inworld key is not set")
-            self._client = InworldRealtimeClient(api_key=key, session_update=self._session_update)
-        else:
-            key = await resolve_xai_key(self._settings)
-            if not key:
-                raise RuntimeError("the xAI key is not set")
-            self._client = GrokRealtimeClient(api_key=key, session_update=self._session_update)
+        key = await resolve_inworld_key(self._settings)
+        if not key:
+            raise RuntimeError("the Inworld key is not set")
+        self._client = InworldRealtimeClient(api_key=key, session_update=self._session_update)
         await self._client.start()
         self._opened_at = time.monotonic()
         self.sender.start()
         if self._brain is not None:
             logger.info("agent brain=own model=%s session=%s", getattr(self._brain, "model", "?"), self._session_id)
-        if self._greeting:
-            if self._brain is not None:
-                self._history.append({"role": "assistant", "content": self._greeting})
-                self._hold_caller_audio = True
-                self._hold_deadline = time.monotonic() + GREETING_HOLD_MAX_SECS
-                await self._speak(self._greeting)
-            else:
-                await self._client.send_greeting(self._greeting)
-        elif (self._opening_cue or "").strip():
-            await self._open_with_model()
-        self._task = asyncio.create_task(self._pump(), name=f"grok-events-{self._session_id}")
+        # Greeting/opening is held until note_call_active(): speaking it now
+        # would play into ringing and the callee would answer to silence.
+        self._task = asyncio.create_task(self._pump(), name=f"agent-events-{self._session_id}")
+        if self.call_active:
+            await self._greet()
 
     async def _open_with_model(self) -> None:
         """No fixed line: the model opens the call from the person's private brief, starting with hello."""
@@ -296,11 +272,71 @@ class GrokAgentConversation:
         if self._hold_caller_audio and not self._greeting_finished():
             return
         get_hub().publish(self._session_id, DIRECTION_CALLER, target, audio)
+        if not self.call_active:
+            return  # ringing audio must not trigger the agent before answer
         await self._client.send_caller_audio(audio)
 
     async def note_call_active(self, source: str) -> bool:
+        first = not self.call_active
         self.call_active = True
+        if first:
+            self._answered_at = time.monotonic()
+            self._last_activity_at = self._answered_at
+            await self._greet()
+            self._silence_task = asyncio.create_task(
+                self._silence_watcher(), name=f"agent-silence-{self._session_id}"
+            )
         return True
+
+    async def _greet(self) -> None:
+        """Speak the opening exactly once, only after the callee answered."""
+        if self._greeted or self._client is None or self._stopped:
+            return
+        self._greeted = True
+        if self._answered_at is not None:
+            logger.info(
+                "agent greeting on answer session=%s answer_to_greet_ms=%d",
+                self._session_id, int((time.monotonic() - self._answered_at) * 1000),
+            )
+        if self._greeting:
+            if self._brain is not None:
+                self._history.append({"role": "assistant", "content": self._greeting})
+                self._hold_caller_audio = True
+                self._hold_deadline = time.monotonic() + GREETING_HOLD_MAX_SECS
+                await self._speak(self._greeting)
+            else:
+                await self._client.send_greeting(self._greeting)
+        elif (self._opening_cue or "").strip():
+            await self._open_with_model()
+
+    async def _silence_watcher(self) -> None:
+        """Gentle check-ins on a silent line, then wrap up (max_silent_turns)."""
+        max_checks = max(1, int(getattr(self._settings, "max_silent_turns", 3) or 3))
+        try:
+            while not self._stopped and not self._hangup_requested:
+                await asyncio.sleep(2.0)
+                if not self.call_active or self._brain is None:
+                    continue
+                if self._inflight > 0 or self.is_speaking() or self._turn_task is not None and not self._turn_task.done():
+                    self._last_activity_at = time.monotonic()
+                    continue
+                last = self._last_activity_at or self._answered_at or time.monotonic()
+                if time.monotonic() - last < SILENCE_CHECKIN_SECS:
+                    continue
+                self._silent_checks += 1
+                line = SILENCE_CHECKIN_LINES[min(self._silent_checks - 1, len(SILENCE_CHECKIN_LINES) - 1)]
+                logger.info("agent silence check-in %d/%d session=%s", self._silent_checks, max_checks, self._session_id)
+                self._history.append({"role": "assistant", "content": line})
+                await self._speak(line)
+                self._last_activity_at = time.monotonic()
+                if self._silent_checks >= max_checks:
+                    await self._wait_idle()
+                    self._request_hangup("silence")
+                    return
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:  # noqa: BLE001 - watcher must never kill a call
+            logger.warning("agent silence watcher ended session=%s error=%s", self._session_id, type(exc).__name__)
 
     async def _pump(self) -> None:
         """Agent events in, agent audio out. Ends when the agent side closes, or gives up on it."""
@@ -310,6 +346,8 @@ class GrokAgentConversation:
             async for event in self._client.events():
                 if event.kind == "user_transcript" and event.text:
                     self._last_user_text = event.text
+                    self._last_activity_at = time.monotonic()
+                    self._silent_checks = 0
                 if event.kind == "audio":
                     if self._drop_audio:
                         continue  # the tail of a line the caller cut off
@@ -319,14 +357,10 @@ class GrokAgentConversation:
                     await self.sender.enqueue(event.audio, self._settings.bridge_sample_rate)
                 elif event.kind == "interrupted":
                     await self.sender.interrupt()
-                    if self._ending_after_done:
-                        # The caller spoke over the goodbye ("bye... oh, one more thing"): never hang up on them.
-                        self._ending_after_done = False
-                        logger.info("agent hangup cancelled, caller spoke session=%s", self._session_id)
+                    self._last_activity_at = time.monotonic()
+                    self._silent_checks = 0
                     if self._brain is not None:
                         await self._barge_in()
-                elif event.kind == "function_call":
-                    await self._on_function_call(event)
                 elif event.kind == "response_done":
                     self._line_done()
                     logger.info("agent event type=response.done session=%s", self._session_id)
@@ -356,12 +390,6 @@ class GrokAgentConversation:
                     if event.raw_type == "response.created":
                         self._spoke_this_response = False
                     elif event.raw_type == "response.done":
-                        if self._ending_after_done:
-                            if self._end_skip_dones > 0:
-                                self._end_skip_dones -= 1   # the response that carried the call; the goodbye follows
-                            else:
-                                self._ending_after_done = False
-                                self._request_hangup("assistant-ended-call")
                         self._spoke_this_response = False
                     if event.raw_type == "input_audio_buffer.speech_stopped":
                         self._turn_ended_at = time.monotonic()
@@ -536,51 +564,11 @@ class GrokAgentConversation:
         """True while a line is still being spoken or its audio is still being played to the caller."""
         return self._inflight > 0 or bool(getattr(self.sender, "speaking", False))
 
-    async def _on_function_call(self, event: Any) -> None:
-        """Grok called a function. The only one it has is end_call (hang up)."""
-        if self._client is None or not event.call_id:
-            return
-        if event.text != END_CALL_TOOL:
-            logger.warning("agent called an unknown function session=%s name=%s", self._session_id, event.text)
-            await self._client.send_function_result(event.call_id, {"ok": False, "note": "Unknown action."})
-            return
-        end, _ = should_end_call("[[END_CALL]]", self._last_user_text)
-        if not end:
-            # The same guard as the other engines: the person is still asking or talking.
-            logger.info("agent end_call ignored, caller is still talking session=%s", self._session_id)
-            await self._client.send_function_result(
-                event.call_id, {"ok": False, "note": "The person is still talking. Do not hang up; carry on."},
-            )
-            await self._client.send_response_create()
-            return
-        logger.info("agent called end_call session=%s", self._session_id)
-        # The model is told to say goodbye first, then call end_call: in that case its goodbye is already
-        # in this response and the call ends when it is done. A silent call gets a goodbye asked for.
-        said_goodbye = self._spoke_this_response
-        self._ending_after_done = True
-        self._end_skip_dones = 0 if said_goodbye else 1
-        await self._client.send_function_result(
-            event.call_id, {"ok": True, "note": "The call is ending. If you have not already, say a brief goodbye."},
-        )
-        if not said_goodbye:
-            await self._client.send_response_create()
-        if self._end_timer is not None:
-            self._end_timer.cancel()
-        self._end_timer = asyncio.create_task(self._end_call_timeout(), name=f"agent-end-{self._session_id}")
-
-    async def _end_call_timeout(self) -> None:
-        await asyncio.sleep(END_CALL_RESPONSE_TIMEOUT_SECS)
-        if self._ending_after_done:
-            self._ending_after_done = False
-            self._request_hangup("assistant-ended-call")
-
     async def inject_cue(self, text: str) -> None:
         """A wrap-up cue from the time budget. Luna sees it in her next reply; "time is up" starts that reply now."""
         if self._stopped:
             return
         if self._brain is None:
-            # Grok writes its own replies and has no way to be told mid-call. The budget's final
-            # force-hangup still ends the call; goodbyes and end_call end it earlier.
             logger.info("agent wrap-up cue not delivered (no own brain) session=%s", self._session_id)
             return
         self._cues.append(text)
@@ -614,7 +602,7 @@ class GrokAgentConversation:
 
     async def stop(self, reason: str = "stopped") -> None:
         self._stopped = True
-        for helper in (self._end_timer, self._cue_task):
+        for helper in (self._silence_task, self._cue_task):
             if helper is not None and helper is not asyncio.current_task():
                 helper.cancel()
         await self._cancel_turn()

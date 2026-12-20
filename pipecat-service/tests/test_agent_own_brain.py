@@ -5,8 +5,8 @@ import types
 
 import pytest
 
-from app import grok_conversation as gc
-from app.grok_realtime import RealtimeEvent
+from app import agent_conversation as gc
+from app.realtime_event import RealtimeEvent
 
 
 async def settle(n=30):
@@ -88,7 +88,7 @@ def rig(monkeypatch):
 def make_conv(brain, on_ended=None, greeting="Hi, Emysa here.", transcript=None, language=None):
     settings = types.SimpleNamespace(bridge_sample_rate=16000, mock_mode=False, inworld_model=None,
                                      supabase_url=None, supabase_service_role_key=None)
-    return gc.GrokAgentConversation(
+    return gc.AgentConversation(
         settings=settings, session_id="call-1", serializer=None, send_audio=None, send_control=None,
         on_ended=on_ended, prompt="THE INSTRUCTIONS", greeting=greeting, voice_id="ws__mine",
         transcript=transcript, provider="inworld", language=language, brain=brain,

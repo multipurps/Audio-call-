@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { agentRoute, LIVE_VOICES } from '../lib/agentRoute.js';
+import { agentRoute } from '../lib/agentRoute.js';
 
 function fakeRes() {
   return { code: 0, body: null, status(c) { this.code = c; return this; }, json(b) { this.body = b; return this; }, setHeader() {} };
@@ -74,14 +74,14 @@ const post = (action, body, sb, user = 'u1') => { const res = fakeRes(); return 
 const del = (sb, user = 'u1') => { const res = fakeRes(); return agentRoute({ method: 'DELETE', query: { action: 'delete' } }, res, sb, user, { inworld: 'key123' }).then(() => res); };
 const get = (query, sb, user = 'u1', keys = { inworld: 'key123' }) => { const res = fakeRes(); return agentRoute({ method: 'GET', query }, res, sb, user, keys).then(() => res); };
 
-test('status: the Live presets are always listed; the custom voice is the one carrying the user’s mark', async () => {
+test('status: the custom voice is the one carrying the user’s mark; no Grok presets', async () => {
   fakeInworld({ voices: [voiceOf('ws__a', 'u1', 'Mine')] });
   const res = await get({ action: 'status' }, fakeSupabase({ agent: { active: true, provider: 'inworld', voice_id: 'ws__a' } }));
   assert.equal(res.code, 200);
   assert.equal(res.body.provider, 'custom');
   assert.equal(res.body.voiceName, 'Mine');
   assert.deepEqual(res.body.custom.voices.map((v) => v.id), ['ws__a']);
-  assert.equal(res.body.live.voices.length, LIVE_VOICES.length);
+  assert.equal(res.body.live, undefined);
 });
 
 test('status: nobody else’s clone is ever shown, however far down the shared workspace it sits', async () => {
@@ -96,10 +96,10 @@ test('status: nobody else’s clone is ever shown, however far down the shared w
   assert.deepEqual(stranger.body.custom.voices, []);
 });
 
-test('status: with no Inworld key, custom says why and live still works', async () => {
+test('status: with no Inworld key, custom says why', async () => {
   const res = await get({ action: 'status' }, fakeSupabase(), 'u1', { inworld: '' });
   assert.match(res.body.custom.error, /not available/);
-  assert.equal(res.body.live.voices.length, LIVE_VOICES.length);
+  assert.equal(res.body.live, undefined);
 });
 
 test('choose custom: only the user’s own clone can be saved', async () => {
@@ -196,14 +196,20 @@ test('delete: if the provider refuses, the voice stays and it can be retried; on
   } finally { console.error = orig; }
 });
 
-test('choose live: a built-in preset is saved as the default', async () => {
+test('choose live: Grok presets were dropped and are refused', async () => {
   const sb = fakeSupabase();
   const res = fakeRes();
   await agentRoute({ method: 'PUT', query: { action: 'choose' }, body: { provider: 'live', voiceId: 'eve' } }, res, sb, 'u1', {});
-  assert.equal(res.code, 200);
-  assert.equal(sb.writes[0].provider, 'grok');
-  assert.equal(sb.writes[0].voice_id, 'eve');
-  assert.equal(sb.writes[0].active, true);
+  assert.equal(res.code, 400);
+  assert.equal(sb.writes.length, 0);
+});
+
+test('status: a stale Grok row reports dropped, never active', async () => {
+  fakeInworld({ voices: [] });
+  const res = await get({ action: 'status' }, fakeSupabase({ agent: { active: true, provider: 'grok', voice_id: 'eve' } }));
+  assert.equal(res.body.provider, null);
+  assert.equal(res.body.active, false);
+  assert.equal(res.body.dropped, true);
 });
 
 test('choose: refuses an unknown provider, an unknown preset and a malformed id', async () => {
@@ -216,20 +222,10 @@ test('choose: refuses an unknown provider, an unknown preset and a malformed id'
   assert.equal(sb.writes.length, 0);
 });
 
-test('preview: a built-in preset plays the shared sentence; an unknown preset is refused', async () => {
-  let sent = null;
-  globalThis.fetch = async (url, init) => {
-    sent = { url, body: JSON.parse(init.body) };
-    return { ok: true, status: 200, arrayBuffer: async () => new Uint8Array([1, 2]).buffer, headers: { get: () => 'audio/mpeg' } };
-  };
+test('preview: Grok preset preview was dropped and is refused', async () => {
   const res = fakeRes();
-  await agentRoute({ method: 'GET', query: { action: 'preview', provider: 'live', voice: 'eve' } }, res, fakeSupabase(), 'u1', { xai: 'xai-key' });
-  assert.equal(res.code, 200);
-  assert.equal(sent.body.text, 'This is how I sound when I call for you.');
-  assert.equal(sent.body.voice_id, 'eve');
-  const bad = fakeRes();
-  await agentRoute({ method: 'GET', query: { action: 'preview', provider: 'live', voice: 'nobody' } }, bad, fakeSupabase(), 'u1', { xai: 'xai-key' });
-  assert.equal(bad.code, 400);
+  await agentRoute({ method: 'GET', query: { action: 'preview', provider: 'live', voice: 'eve' } }, res, fakeSupabase(), 'u1', {});
+  assert.equal(res.code, 400);
 });
 
 test('clone: needs a name, consent, a clip, and a clip under 4 MB', async () => {
@@ -249,36 +245,7 @@ test('clone: needs a name, consent, a clip, and a clip under 4 MB', async () => 
   }
 });
 
-test('preview: JSON audio from the speech service is accepted as well as raw audio', async () => {
-  globalThis.fetch = async () => ({
-    ok: true, status: 200,
-    headers: { get: () => 'application/json' },
-    json: async () => ({ audio: 'AQID', content_type: 'audio/mpeg', duration: 2 }),
-  });
-  const res = fakeRes();
-  await agentRoute({ method: 'GET', query: { action: 'preview', provider: 'live', voice: 'eve' } }, res, fakeSupabase(), 'u1', { xai: 'k' });
-  assert.equal(res.code, 200);
-  assert.equal(res.body.audioBase64, 'AQID');
-  assert.equal(res.body.mimeType, 'audio/mpeg');
-});
 
-test('preview: a refusal is logged with its reason, and the user only sees a neutral message', async () => {
-  const logged = [];
-  const orig = console.error;
-  console.error = (...a) => logged.push(a.join(' '));
-  try {
-    globalThis.fetch = async () => ({ ok: false, status: 403, text: async () => '{"error":"no credits"}', headers: { get: () => 'application/json' } });
-    const res = fakeRes();
-    await agentRoute({ method: 'GET', query: { action: 'preview', provider: 'live', voice: 'eve' } }, res, fakeSupabase(), 'u1', { xai: 'secret-key-value' });
-    assert.equal(res.code, 502);
-    assert.equal(res.body.error, 'Preview is not available right now');
-    assert.match(logged.join('\n'), /status=403.*no credits/);
-    assert.equal(logged.join('\n').includes('secret-key-value'), false);
-    assert.equal(JSON.stringify(res.body).toLowerCase().match(/xai|grok|inworld/), null);
-  } finally {
-    console.error = orig;
-  }
-});
 
 // ---- why a clone failed -------------------------------------------------------------------
 import { describeCloneFailure } from '../lib/agentRoute.js';

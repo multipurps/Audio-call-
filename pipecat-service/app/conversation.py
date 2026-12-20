@@ -2,16 +2,15 @@
 
 Before this module existed, `AcafBridge` accepted the handshake, counted the
 inbound audio frames, and then dropped them (`_forward_to_pipeline` only
-forwarded to a queue nothing ever created). `build_pipeline()` was never
-called, `ASSISTANT_GREETING` was read but never spoken, and nothing ever wrote
+forwarded to a queue nothing ever created), `ASSISTANT_GREETING` was read
+but never spoken, and nothing ever wrote
 to `send_audio()`. The service was a healthy-looking transport with no
 assistant behind it, which is exactly the symptom of "the call connects and
 the AI never speaks".
 
 `CallConversation` closes that gap. One instance per bridged call:
 
-    caller audio -> bridge -> push_audio() -> PipelineTask
-                                               -> STT -> LLM -> TTS
+    caller audio -> bridge -> push_audio() -> GPT-Live / Inworld agent
                                                -> BridgeOutput -> PacedAudioSender
     bridge.send_audio() -> ACAF AUDIO_OUT -> relay -> WhatsApp call
 
@@ -668,7 +667,7 @@ class CallLogObserver(BaseObserver):
 
 
 class _TransportShim:
-    """Gives `build_pipeline` the `input()`/`output()` pair it expects."""
+    """Gives the live pipeline the `input()`/`output()` pair it expects."""
 
     def __init__(self, inp: FrameProcessor, out: FrameProcessor) -> None:
         self._inp = inp
@@ -712,9 +711,9 @@ MAX_NOTE_CHARS = 1000
 class CallConversation(_BaseConversation):
     """Runs the real Pipecat pipeline for one bridged call."""
 
-    # Class-level defaults so a bare instance (tests build one with __new__)
-    # behaves as a classic call.
-    engine: str = "classic"
+    # Class-level default so a bare instance (tests build one with __new__)
+    # behaves as a live call. Speech-to-speech only: there is no classic.
+    engine: str = "live"
     _live_state: Any = None
     _llm: Any = None
     _switching: bool = False
@@ -747,8 +746,8 @@ class CallConversation(_BaseConversation):
         #: Set when the call runs on the Emysa agent (see _start_agent_if_enabled).
         self._agent: Any = None
         self._services = services
-        #: "live" (GPT-Live) or "classic" (STT -> LLM -> Fish); decided per call.
-        self.engine = settings.engine_for_call() if services is None else "classic"
+        #: Always "live" (GPT-Live); cloned voice runs on Inworld agent.
+        self.engine = "live"
         self._live_llm_override = live_llm
         self._live_state: Any = None
         self._llm: Any = None
@@ -862,9 +861,7 @@ class CallConversation(_BaseConversation):
         self._extra_context = extra_context
         self._rate = rate
         self._started_at = time.monotonic()
-        if self.engine == "classic":
-            await self._launch_pipeline()
-        # engine == "live": the GPT-Live socket and session are opened when the
+        # The GPT-Live socket and session are opened when the
         # callee ANSWERS (see _speak_greeting), so nothing is connected - or billed -
         # while the phone is still ringing.
         if self.call_context is not None:
@@ -874,7 +871,7 @@ class CallConversation(_BaseConversation):
         clog(
             "INFO",
             self._session_id,
-            "pipeline started" if self.engine == "classic" else "call ready; live session opens on answer",
+            "call ready; live session opens on answer",
             bridgeSampleRate=rate,
             engine=self.engine,
             contextResolved=bool(self.call_context),
@@ -886,7 +883,7 @@ class CallConversation(_BaseConversation):
         if not uid or trainer_engine(self._session_id) is not None:
             return False
         from app.call_context import build_extra_context
-        from app.grok_conversation import GrokAgentConversation, fetch_agent_link
+        from app.agent_conversation import AgentConversation, fetch_agent_link
         from app.own_brain import LlmBrain
         from app.live import build_live_system_prompt
 
@@ -904,7 +901,7 @@ class CallConversation(_BaseConversation):
         )
         extra = build_extra_context(self.call_context) if self.call_context is not None else None
         prompt = build_live_system_prompt(self._settings, extra, self.call_context, global_block)
-        self._agent = GrokAgentConversation(
+        self._agent = AgentConversation(
             settings=self._settings,
             session_id=self._session_id,
             serializer=self._serializer,
@@ -922,7 +919,7 @@ class CallConversation(_BaseConversation):
             language=self.call_context.language if self.call_context else None,
             # Custom voice: Inworld hears, takes turns and speaks; our own model (Luna) writes the replies.
             brain=LlmBrain.from_settings(self._settings) if link.provider == "inworld" else None,
-            # Luna's [[END_CALL]] / Grok's end_call: hang up once the goodbye has played.
+            # Luna's [[END_CALL]]: hang up once the goodbye has played.
             on_end_call=self._schedule_assistant_hangup,
         )
         # No fallback: if the agent cannot start, the call fails and the reason is logged.
@@ -933,6 +930,8 @@ class CallConversation(_BaseConversation):
                  error=str(exc)[:200])
             raise
         clog("INFO", self._session_id, "[CALL ENGINE] selected=agent", via=self.platform, voice=link.voice_id or "default")
+        if self.call_active_source:
+            await self._agent.note_call_active(self.call_active_source)
         return True
 
     async def note_call_active(self, source: str) -> bool:
@@ -961,10 +960,9 @@ class CallConversation(_BaseConversation):
     async def _resolve_call_voice_and_engine(self) -> None:
         """Pick this call's engine and voice from the user's saved choices.
 
-        The engine is automatic: a user with a ready cloned voice who has it selected
-        runs the classic pipeline (STT -> Luna -> Fish); everyone else runs GPT-Live
-        with their own saved Live voice. The Live voice and the cloned voice are two
-        separate settings and are never used in place of each other.
+        The cloned voice runs on Inworld (handled before this, in
+        _start_agent_if_enabled); everyone else runs GPT-Live with their own
+        saved Live voice. The two settings are never used in place of each other.
         """
         sid = self._session_id
         if self._services is not None or self._settings.mock_mode:
@@ -992,13 +990,13 @@ class CallConversation(_BaseConversation):
             updates.update(live_voice=chosen, live_voice_source="user")
         else:
             updates.update(live_voice_source="env-default")
-        if trainer == "luna":
-            updates["call_engine"] = "classic"  # train the Luna + custom-voice path
+        # Trainer "luna" used to mean the classic pipeline; classic is dropped,
+        # so training runs on the same speech-to-speech path as real calls.
         self._settings = dataclasses.replace(self._settings, **updates)
 
         self.engine = self._settings.engine_for_call()
         self._first_engine = self.engine
-        self._engine_reason = "user's Standard (GPT-Live) voice" if self.engine == "live" else "mock mode"
+        self._engine_reason = "user's Standard (GPT-Live) voice"
         clog(
             "INFO",
             sid,
@@ -1012,7 +1010,7 @@ class CallConversation(_BaseConversation):
         )
 
     def _engine_label(self) -> str:
-        return "gpt-live" if self.engine == "live" else "classic"
+        return "gpt-live"
 
     def _log_engine_summary(self, reason: str) -> None:
         """One unmistakable end-of-call line: which engine actually handled the call."""
@@ -1024,16 +1022,16 @@ class CallConversation(_BaseConversation):
             "INFO",
             self._session_id,
             f"[CALL ENGINE] summary final_engine={final}",
-            first_engine=("gpt-live" if self._first_engine == "live" else "classic"),
+            first_engine="gpt-live",
             gpt_live_session_created=bool(st is not None and st.session_started),
             gpt_live_voice=(self._settings.live_voice if final == "gpt-live" else "-"),
             fallback=self._fallback,
             fallback_reason=self._fallback_reason or "-",
-            fish_tts_used=(final == "classic"),
-            luna_conversational_llm_used=(final == "classic"),
+            fish_tts_used=False,
+            luna_conversational_llm_used=False,
             gpt_live_first_audio_ms=live_ms if live_ms is not None else "-",
             gpt_live_turn_latency_ms=(",".join(str(t) for t in turns[:12]) or "-"),
-            transcript_source=("gpt-live" if final == "gpt-live" else "stt+classic"),
+            transcript_source="gpt-live",
             end_reason=reason,
         )
 
@@ -1069,14 +1067,13 @@ class CallConversation(_BaseConversation):
         from pipecat.pipeline.runner import PipelineRunner
         from pipecat.pipeline.task import PipelineParams, PipelineTask
 
-        from app.pipeline import build_llm_context, build_pipeline
-
+        
         extra_context = self._extra_context
         rate = self._rate
         # Admin-published guidance, fetched once; this call keeps it for its whole life.
         global_block = await fetch_global_block(
             self._settings,
-            model="live" if self.engine == "live" else "luna",
+            model="live",
             mode=call_mode(self.platform, self.is_app_call),
             call_context=self.call_context,
             session_id=self._session_id,
@@ -1104,28 +1101,8 @@ class CallConversation(_BaseConversation):
                 session_id=self._session_id,
                 app_call=self.is_app_call,
             )
-        else:
-            clog(
-                "INFO",
-                self._session_id,
-                "[CALL ENGINE] classic pipeline starting (STT -> Luna -> Fish)",
-                reason=self._engine_reason,
-            )
-            clog("INFO", self._session_id, "[FISH] tts", voiceIdTail=(self._settings.tts_voice_id or "default")[-4:], custom=self._settings.tts_voice_is_per_call)
-            clog("INFO", self._session_id, "[LUNA] conversational llm", model=self._settings.resolved_llm_model())
-            self._context = build_llm_context()
-            pipeline, self._llm = build_pipeline(
-                settings=self._settings,
-                transport=_TransportShim(BridgeInput(), self._output),
-                context=self._context,
-                extra_context=extra_context,
-                services=self._services,
-                on_end_call=self._schedule_assistant_hangup,
-                transcript=self.transcript,
-                language=self.call_context.language if self.call_context else None,
-                stt_keyterms=stt_keyterms(self.call_context),
-                global_block=global_block,
-            )
+        else:  # pragma: no cover - engine is always "live" now
+            raise RuntimeError(f"unsupported call engine {self.engine!r}; classic was dropped")
         observers = [CallLogObserver(self._session_id, self._settings.secret_values())]
         if self._settings.latency_log:
             latency_observer = self._build_latency_observer()
@@ -1155,8 +1132,9 @@ class CallConversation(_BaseConversation):
 
     async def _live_startup_watchdog(self) -> None:
         """If the GPT-Live session never starts (no access on this key, API down, bad
-        config), the callee would hear silence for the whole call. Switch this call to
-        the classic pipeline instead, so a failure here costs seconds, not the call."""
+        config), the callee would hear silence for the whole call. There is no
+        classic fallback any more (dropped): end the call honestly and log why,
+        rather than resurrecting the rejected pipeline or leaving dead air."""
         state = self._live_state
         deadline = time.monotonic() + self._settings.live_start_timeout_secs
         while not self._stopped and time.monotonic() < deadline:
@@ -1169,40 +1147,14 @@ class CallConversation(_BaseConversation):
             f"session.created not received within {self._settings.live_start_timeout_secs:.0f}s "
             "(see 'pipeline error' lines above for the API's reason)"
         )
-        clog("ERROR", self._session_id, "[GPT-LIVE] attempted=true session.created=false fallback=true", reason=reason)
-        clog("ERROR", self._session_id, "[CALL ENGINE] selected=classic reason=gpt-live-start-failed")
-        self._fallback = True
+        clog("ERROR", self._session_id, "[GPT-LIVE] attempted=true session.created=false fallback=false", reason=reason)
+        clog("ERROR", self._session_id, "[CALL ENGINE] ending call reason=gpt-live-start-failed (no classic fallback)")
+        self._fallback = False
         self._fallback_reason = reason
-        await self._fallback_to_classic()
-
-    async def _fallback_to_classic(self) -> None:
-        if self._stopped or self.engine != "live":
-            return
-        self._switching = True
-        try:
-            old_task, old_run = self._task, self._run_task
-            self.engine = "classic"
-            self._live_state = None
-            self._llm = None
-            self._task = None
-            self._run_task = None
-            self._context = None
-            if old_task is not None:
-                with contextlib.suppress(Exception):
-                    await asyncio.wait_for(old_task.cancel(), timeout=5.0)
-            if old_run is not None:
-                try:
-                    await asyncio.wait_for(old_run, timeout=5.0)
-                except (asyncio.TimeoutError, asyncio.CancelledError, Exception):  # noqa: BLE001
-                    old_run.cancel()
-                    with contextlib.suppress(asyncio.CancelledError, Exception):
-                        await old_run
-            await self._launch_pipeline()
-        finally:
-            self._switching = False
-        if not self._stopped:
-            await self._speak_greeting()
-            clog("INFO", self._session_id, "classic engine took over the call")
+        if self._on_ended is not None:
+            with contextlib.suppress(Exception):
+                await self._on_ended("gpt-live-start-failed")
+        await self.stop("gpt-live-start-failed")
 
     async def _flush_pending_notes(self) -> None:
         """Deliver notes added while the phone was ringing, once the session is up."""
@@ -1441,8 +1393,6 @@ class CallConversation(_BaseConversation):
         await self._task.queue_frame(frame)
 
     async def _speak_greeting(self) -> None:
-        if self.engine != "live" and self._task is None:
-            return
         if self.engine == "live":
             # GPT-Live: the session starts now (not while the phone rings, so
             # ringing time is never billed). A trailing developer message is how
@@ -1464,29 +1414,9 @@ class CallConversation(_BaseConversation):
             if self._pending_notes:
                 asyncio.create_task(self._flush_pending_notes(), name=f"pending-notes-{self._session_id}")
             return
-        # Default: the model opens the call itself, as the person it speaks
-        # as, guided by that person's private brief already in its system
-        # prompt (no introduction unless the brief asks for one). An explicit
-        # ASSISTANT_GREETING override is spoken verbatim instead.
-        if (self.is_app_call or not (self._settings.greeting or "").strip()) and self._context is not None:
-            try:
-                self._context.add_message({"role": "user", "content": APP_OPENING_CUE if self.is_app_call else OPENING_CUE})
-                await self._task.queue_frame(LLMRunFrame())
-                clog("INFO", self._session_id, "model opening the call")
-                return
-            except Exception as exc:  # noqa: BLE001 - fall back to the fixed opener
-                clog("WARNING", self._session_id, "model opening failed; using fallback", error=type(exc).__name__)
-        text = self.greeting_text
-        # Recorded in the LLM context directly rather than left to the
-        # assistant aggregator: that only commits spoken text on a later
-        # bot-stopped-speaking edge, and the caller's first reply can reach the
-        # LLM before it. Without this the model re-introduces itself.
-        if self._context is not None:
-            with contextlib.suppress(Exception):
-                self._context.add_message({"role": "assistant", "content": text})
-        # Queued at the head of the pipeline; STT/LLM pass unknown frames
-        # through and the TTS stage speaks it.
-        await self._task.queue_frame(TTSSpeakFrame(text, append_to_context=False))
+        # Engine is always live; reaching here means the live branch above
+        # already returned. Nothing else may speak a greeting.
+        return
 
     async def stop(self, reason: str = "stopped") -> None:
         if self._stopped:

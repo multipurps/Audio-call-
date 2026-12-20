@@ -2614,7 +2614,7 @@ $('videoCallScreen')?.addEventListener('click', (e) => {
 });
 // ---- WhatsApp video call through WaCalls on Fly. The avatar (or your Live Swap picture) goes to the callee,
 // and the callee's video comes back into the picture-in-picture. The avatar listens to the callee from the
-// start but stays silent until they pick up, then greets them 5 seconds later (WaCallsMediaCore.greetingWaitMs).
+// start but stays silent until they pick up, then greets them after a short media-settle pause (WaCallsMediaCore.greetingWaitMs).
 // Every WaCalls step runs on the server; the media runs in the page (wacalls-media.js).
 const flyPeerCanvas = (() => {
   const c = document.createElement('canvas');
@@ -6082,7 +6082,6 @@ function renderAgentVoices() {
       : 'Free accounts have 1 custom voice. Delete it, or get Premium for 5.';
   }
   $('voiceGetPremiumBtn').classList.toggle('hidden', !!slots.premium);
-  renderVoiceList('agentVoiceListLive', agentState.live?.voices, 'live', '');
 }
 function readFileBase64(file) {
   return new Promise((resolve, reject) => {
@@ -6264,9 +6263,9 @@ $('voiceGetPremiumBtn').addEventListener('click', () => openPremium());
 })();
 function showVoiceTab(which) {
   if (which !== 'custom') cancelVoiceRecording();
-  // Standard = GPT-Live presets. Custom = your cloned voice. Live = built-in presets.
-  // Whichever is selected is the default for calls.
-  const provider = which === 'custom' ? 'custom' : 'live';
+  // Standard = GPT-Live presets. Custom = your cloned voice (Inworld).
+  // Whichever is selected is the default for calls. (Grok presets dropped.)
+  const provider = 'custom';
   $('voiceApplyStatus').textContent = '';
   $('liveVoiceAudio').pause();
   voicePending = which === 'standard'
@@ -6275,7 +6274,6 @@ function showVoiceTab(which) {
   document.querySelectorAll('#voiceTypeGroup .segmentedBtn').forEach((b) => b.classList.toggle('active', b.dataset.vtype === which));
   $('voicePaneStandard').classList.toggle('hidden', which !== 'standard');
   $('voicePaneCustom').classList.toggle('hidden', which !== 'custom');
-  $('voicePaneLive').classList.toggle('hidden', which !== 'live');
   loadAgentState();
 }
 document.querySelectorAll('#voiceTypeGroup .segmentedBtn').forEach((b) => b.addEventListener('click', () => { haptic(); showVoiceTab(b.dataset.vtype); }));

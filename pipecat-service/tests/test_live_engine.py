@@ -194,13 +194,12 @@ def caller_pcm():
 
 # ---------------------------------------------------------------- routing / config
 
-def test_deepgram_env_falls_back_to_openai_and_the_model_name_does_not_leak():
-    env = {"ASSISTANT_BRIDGE_SECRET": "x" * 32, "OPENAI_API_KEY": "sk-test-key-value-123456", "FISH_API_KEY": "fk_test_key_value_123456",
+def test_deepgram_env_is_rejected_with_a_clear_message():
+    env = {"ASSISTANT_BRIDGE_SECRET": "x" * 32, "OPENAI_API_KEY": "sk-test-1234567890",
            "ASSISTANT_STT_PROVIDER": "deepgram", "ASSISTANT_STT_MODEL": "nova-3-general"}
     s = load_settings(env)
-    s.validate(env)
-    assert s.stt_provider == "openai"
-    assert s.resolved_stt_model() == "gpt-4o-mini-transcribe", "a Deepgram model name must not reach OpenAI"
+    with pytest.raises(ValueError, match="deepgram"):
+        s.validate(env)
 
 
 def test_deepgram_is_gone():

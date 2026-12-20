@@ -18,7 +18,7 @@ import app.call_context as cc
 from app.call_context import CallContext, build_extra_context
 from app.config import load_settings
 from app.conversation import DEFAULT_GREETING, OPENING_CUE, OPERATOR_NOTE_PREFIX
-from app.pipeline import DEFAULT_SYSTEM_PROMPT, build_system_prompt
+from app.persona import DEFAULT_SYSTEM_PROMPT, build_system_prompt
 from tests.test_conversation import caller_frame, make_conversation
 
 ARSENAL = "Call John and ask if he remembers what he told me yesterday about the Arsenal match."

@@ -5,7 +5,7 @@ import { CLIP_MIN_SECONDS, CLIP_MAX_SECONDS } from '../lib/voiceClip.js';
 
 const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
 const app = readFileSync(new URL('../app.js', import.meta.url), 'utf8');
-const pane = html.slice(html.indexOf('id="voicePaneCustom"'), html.indexOf('id="voicePaneLive"'));
+const pane = html.slice(html.indexOf('id="voicePaneCustom"'), html.indexOf('id="liveVoiceAudio"'));
 
 test('the Custom voice page is clean: one intro line and a create card with Record and Upload', () => {
   assert.match(pane, /A voice you create from a recording\. Emysa speaks as you\./);

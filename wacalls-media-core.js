@@ -169,9 +169,10 @@
     return { dx: (cw - dw) / 2, dy: (ch - dh) / 2, dw, dh };
   }
 
-  // The avatar greeting waits until the callee has picked up plus the delay (5 s by default).
+  // The avatar greeting waits until the callee has picked up plus a short
+  // media-settle delay (600 ms default; was a hard 5 s of dead air, Batch 4).
   // Returns the milliseconds still to wait, never negative.
-  function greetingWaitMs(connectedAt, now, delayMs = 5000) {
+  function greetingWaitMs(connectedAt, now, delayMs = 600) {
     if (!connectedAt) return delayMs;
     return Math.max(0, connectedAt + delayMs - now);
   }

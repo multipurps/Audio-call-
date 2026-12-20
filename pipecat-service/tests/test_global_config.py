@@ -4,7 +4,7 @@ from app.config import load_settings
 from app import global_config
 from app.global_config import call_mode, fetch_global_block, render_section
 from app.live import build_live_system_prompt
-from app.pipeline import build_system_prompt
+from app.persona import build_system_prompt
 
 ENV = {"ASSISTANT_MOCK_MODE": "true"}
 

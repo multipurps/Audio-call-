@@ -86,8 +86,8 @@ test('crop and fit: cover fills without stretching; contain shows all of it, cen
 });
 
 test('greeting: waits for the connect time plus the delay, never negative', () => {
-  assert.equal(C.greetingWaitMs(0, 1000), 5000, 'not connected yet: full delay');
-  assert.equal(C.greetingWaitMs(1000, 1000), 5000);
-  assert.equal(C.greetingWaitMs(1000, 4000), 2000);
+  assert.equal(C.greetingWaitMs(0, 1000), 600, 'not connected yet: short media-settle delay');
+  assert.equal(C.greetingWaitMs(1000, 1000), 600);
+  assert.equal(C.greetingWaitMs(1000, 1400), 200);
   assert.equal(C.greetingWaitMs(1000, 9000), 0);
 });

@@ -327,7 +327,7 @@ class TestSecretHandling:
             {
                 "ASSISTANT_BRIDGE_SECRET": "a" * 32,
                 "OPENAI_API_KEY": "ok_abcdefghijklmnop",
-                "XAI_API_KEY": "xai_abcdefghijklmnop",
+                "INWORLD_API_KEY": "xai_abcdefghijklmnop",
             }
         )
         secrets = settings.secret_values()
@@ -425,7 +425,7 @@ class TestOpeningAndIdentity:
         assert "say you are Emysa" not in text
 
     def test_prompt_never_names_the_product(self):
-        from app.pipeline import DEFAULT_SYSTEM_PROMPT
+        from app.persona import DEFAULT_SYSTEM_PROMPT
 
         assert "Emysa" not in DEFAULT_SYSTEM_PROMPT
 

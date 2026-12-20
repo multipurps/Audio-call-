@@ -3,7 +3,7 @@
 The in-app call used to be turn based (record, transcribe, text model, text to
 speech). It now runs the SAME conversation a WhatsApp call runs: GPT-Live
 speech to speech with the mic open for the whole call, unless the user chose
-their cloned voice (then the classic engine with the clone, decided by
+their cloned voice (then the Inworld agent with the clone, decided by
 ``CallConversation._resolve_call_voice_and_engine`` from the user's saved
 choice - this module never picks an engine or a voice).
 

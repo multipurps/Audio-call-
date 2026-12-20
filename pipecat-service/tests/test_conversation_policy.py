@@ -93,15 +93,18 @@ def test_acknowledgement_sounds_are_suppressed_not_rationed():
     assert "Do not agree just because they said something" in flat
 
 
-def test_live_backchannel_policy_allows_no_sounds():
+def test_live_backchannel_policy_allows_rare_listener_sounds_only():
     from app.live import _LIVE_POLICIES
 
     flat = " ".join(_LIVE_POLICIES.split())
-    assert "short sound is fine" not in flat and "very short sound" not in flat
-    assert "Make no acknowledgement sounds at all" in flat
-    for w in ('"hmm"', '"mm-hmm"', '"yeah"', '"right"', '"I see"', '"got it"', '"good"', '"great"', '"perfect"', '"that\'s correct"'):
+    # Batch 4: one brief genuine listener sound during a longer story is
+    # allowed; reflex acknowledgement after every turn is still banned.
+    assert "one brief genuine listener sound" in flat
+    assert "never after every turn" in flat
+    assert "never as glue" in flat
+    for w in ('"I see"', '"got it"', '"good"', '"great"', '"perfect"', '"that\'s correct"'):
         assert w in flat, w
-    assert "never cycle through different ones" in flat
+    assert "never cycling variants" in flat
 
 
 def test_live_prompt_never_invites_filler_or_acknowledgement_openers():
@@ -246,7 +249,7 @@ def test_frustrated_caller_guidance_is_slower_and_specific():
 def test_casual_caller_guidance_loosens_up_without_reflexes():
     flat = " ".join(_prompt().split())
     assert "Relaxed or chatty: loosen up" in flat
-    assert "no-acknowledgement-sounds rule still applies" in flat
+    assert "acknowledgement rule above still applies" in flat
     assert "Casual caller, looser" in _section(_prompt(), "SPOKEN EXAMPLES", None)
     assert classify_caller_state("haha no worries, what's up") == CALLER_CASUAL
     assert classify_caller_state("The venue is on Main Street") is None

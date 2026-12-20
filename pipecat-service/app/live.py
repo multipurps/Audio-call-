@@ -11,16 +11,15 @@ STT, no TTS, no VAD and no turn detection of its own:
       -> transport.output()      # 24 kHz speech audio -> ACAF frames (resampled by the serializer)
       -> context.assistant()
 
-What stays the same as the classic path: the bridge/transport, the paced audio
-sender, the app's `calls` row and live transcript, the end-of-call report, the
-operator notes, and the persona (the classic system prompt, minus everything that
-only makes sense for Fish TTS or text output).
+Shared with the Inworld cloned-voice path: the bridge/transport, the paced
+audio sender, the app's `calls` row and live transcript, the end-of-call
+report, the operator notes, and the persona (app/persona.py, minus text-only
+markup). Classic STT -> LLM -> Fish and Grok were dropped (Batch 4).
 
-What is different, deliberately:
-  * Fish voice clones cannot be spoken by GPT-Live. A call that carries a cloned
-    voice stays on the classic engine (see Settings.engine_for_call).
+Deliberately:
+  * Cloned voices cannot be spoken by GPT-Live; they run on Inworld.
   * Ending the call is the `end_call` tool, handled by the backend text model
-    (Luna by default) that GPT-Live delegates to. The classic `[[END_CALL]]` token
+    (Luna by default) that GPT-Live delegates to. A `[[END_CALL]]` token
     would simply be read aloud by a speech model.
   * The emotion engine's per-turn prompt rewrite is not used: a live session's
     instructions are fixed once it starts, and the model reads the room itself.
@@ -43,12 +42,12 @@ from app.conversation_policy import (
     validate_live_instructions,
 )
 from app.expressive_context import build_personality_context
-from app.pipeline import DEFAULT_SYSTEM_PROMPT
+from app.persona import DEFAULT_SYSTEM_PROMPT
 
 END_CALL_TOOL = "end_call"
 
 # --------------------------------------------------------------------------
-# Prompt: derived from the classic prompt so the persona cannot drift apart.
+# Prompt: derived from the shared persona so identity cannot drift apart.
 # --------------------------------------------------------------------------
 
 _DROP_PREFIXES = (
@@ -84,11 +83,14 @@ _LIVE_OPENING_AND_ENDING = (
 )
 
 _LIVE_POLICIES = f"""\
-Backchannel policy: Stay quiet while they are telling you something. Make no \
-acknowledgement sounds at all: no "hmm", "mm-hmm", "yeah", "right", "I see", "got it", \
-"good", "great", "perfect" or "that's correct", and never cycle through different ones to \
-seem varied. When they finish, answer directly, pause, disagree, ask one specific question, \
-or continue with what you were saying. Never talk over the point they are making.
+Backchannel policy: Mostly stay quiet while they are telling you something. \
+During a longer story or explanation, one brief genuine listener sound ("mm", \
+"yeah") at a natural pause is human and helps them keep going — rarely, never \
+after every turn, never as glue before your answer, never cycling variants to \
+seem varied, and never over the point they are making. No "I see", "got it", \
+"good", "great", "perfect" or "that's correct" acknowledgements. When they \
+finish, answer directly, pause, disagree, ask one specific question, or \
+continue with what you were saying.
 
 Interruption policy: Stop speaking when they interrupt. Listen to what they say, then \
 follow them.
@@ -130,7 +132,7 @@ def _live_policies_for(call_context: Any = None) -> str:
 
 
 def _live_persona() -> str:
-    """The classic prompt with the Fish/text-only parts replaced for a speech model."""
+    """The shared persona with text-only parts replaced for a speech model."""
     out: list[str] = []
     seen_opening = seen_spoken = seen_notes = False
     for para in DEFAULT_SYSTEM_PROMPT.strip().split("\n\n"):

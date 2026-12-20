@@ -48,7 +48,7 @@ services:
         sync: false
       - key: LUNA_API_KEY
         sync: false
-      - key: FISH_API_KEY
+      - key: INWORLD_API_KEY
         sync: false
       # ElevenLabs / Cartesia test voices need NO settings here: the user picks the
       # provider, voice id and key in the app (Profile > Voice > Test a voice).
@@ -61,9 +61,9 @@ services:
       - key: ASSISTANT_LLM_PROVIDER
         value: luna
       - key: ASSISTANT_TTS_PROVIDER
-        value: fish
-      # auto = GPT-Live, except calls that carry the user's cloned voice (Fish).
-      # classic = old STT -> Luna -> Fish pipeline for every call (kill switch).
+        value: mock
+      # Speech-to-speech only: GPT-Live presets, Inworld cloned voice.
+      # Classic/Fish/Grok/Deepgram were dropped; "classic" is rejected.
       - key: ASSISTANT_CALL_ENGINE
         value: auto
       - key: ASSISTANT_BRIDGE_SAMPLE_RATE

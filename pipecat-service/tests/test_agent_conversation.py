@@ -1,12 +1,12 @@
-"""The Grok agent call: caller audio up as it arrives, agent audio paced back, barge-in drops
+"""The Inworld agent call: caller audio up as it arrives, agent audio paced back, barge-in drops
 queued audio, transcripts go to the call record, and stop closes everything."""
 
 import types
 
 import pytest
 
-from app import grok_conversation as gc
-from app.grok_realtime import RealtimeEvent
+from app import agent_conversation as gc
+from app.realtime_event import RealtimeEvent
 
 
 class FakeClient:
@@ -105,15 +105,15 @@ def patched(monkeypatch):
         senders.append(s)
         return s
 
-    monkeypatch.setattr(gc, "GrokRealtimeClient", make_client)
+    monkeypatch.setattr(gc, "InworldRealtimeClient", make_client)
     monkeypatch.setattr(gc, "PacedAudioSender", make_sender)
     return clients, senders
 
 
-def make_conv(on_ended=None, transcript=None, greeting="Hi, Emysa here.", voice_id="nlbqfwie", key="xai-test-key"):
-    settings = types.SimpleNamespace(xai_api_key=key, bridge_sample_rate=16000, mock_mode=False,
+def make_conv(on_ended=None, transcript=None, greeting="Hi, Emysa here.", voice_id="nlbqfwie", key="inworld-test-key"):
+    settings = types.SimpleNamespace(inworld_api_key=key, inworld_model=None, max_silent_turns=3, bridge_sample_rate=16000, mock_mode=False,
                                      supabase_url=None, supabase_service_role_key=None)
-    return gc.GrokAgentConversation(
+    return gc.AgentConversation(
         settings=settings, session_id="call-agent-1", serializer=None, send_audio=None,
         send_control=None, on_ended=on_ended, prompt="THE APP INSTRUCTIONS",
         greeting=greeting, voice_id=voice_id, transcript=transcript,
@@ -129,9 +129,11 @@ async def test_connect_sends_the_app_instructions_chosen_voice_and_greeting(patc
     clients, senders = patched
     conv = make_conv()
     await conv.start()
-    assert clients[0].started and clients[0].api_key == "xai-test-key"
+    assert clients[0].started and clients[0].api_key == "inworld-test-key"
     assert clients[0].session_update["instructions"] == "THE APP INSTRUCTIONS"
-    assert clients[0].session_update["voice"] == "nlbqfwie"
+    assert clients[0].session_update["audio"]["output"]["voice"] == "nlbqfwie"
+    assert clients[0].greeting is None  # held while ringing (Batch 4)
+    await conv.note_call_active("test")
     assert clients[0].greeting == "Hi, Emysa here."
     assert senders[0].started
 
@@ -141,7 +143,7 @@ async def test_no_chosen_voice_uses_the_built_in_default(patched):
     clients, _ = patched
     conv = make_conv(voice_id=None, greeting=None)
     await conv.start()
-    assert clients[0].session_update["voice"] == "eve"
+    assert clients[0].session_update["audio"]["output"]["voice"] == "Dennis"
     assert clients[0].greeting is None
 
 
@@ -150,6 +152,8 @@ async def test_caller_audio_goes_up_as_it_arrives_at_16k_only(patched):
     clients, _ = patched
     conv = make_conv()
     await conv.start()
+    await conv.push_audio(frame(16000, b"RING"))  # before answer: not sent
+    await conv.note_call_active("test")
     await conv.push_audio(frame(16000, b"AAAA"))
     await conv.push_audio(frame(8000, b"BBBB"))  # wrong rate: dropped
     await conv.push_audio(frame(16000, b"CCCC"))
@@ -223,12 +227,12 @@ async def test_missing_key_fails_before_any_connection(patched):
 @pytest.mark.asyncio
 async def test_a_key_saved_in_admin_wins_over_the_server_setting(patched):
     clients, _ = patched
-    _FakeRest.rows = [{"value": "xai-admin-key-1111"}]
-    settings = types.SimpleNamespace(xai_api_key="xai-env-key-0000", bridge_sample_rate=16000, mock_mode=False,
+    _FakeRest.rows = [{"value": "inworld-admin-key-1111"}]
+    settings = types.SimpleNamespace(inworld_api_key="xai-env-key-0000", bridge_sample_rate=16000, mock_mode=False,
                                      supabase_url="https://x.supabase.co", supabase_service_role_key="svc-test")
-    assert await gc.resolve_xai_key(settings) == "xai-admin-key-1111"
+    assert await gc.resolve_inworld_key(settings) == "inworld-admin-key-1111"
     _FakeRest.rows = []
-    assert await gc.resolve_xai_key(settings) == "xai-admin-key-1111"  # cached for a minute
+    assert await gc.resolve_inworld_key(settings) == "inworld-admin-key-1111"  # cached for a minute
 
 
 def _err(text="This model is currently not available on your plan."):
@@ -306,8 +310,8 @@ def test_the_inworld_model_can_be_set_without_a_code_change(monkeypatch):
     monkeypatch.setattr(gc, "build_inworld_session", lambda **kw: seen.update(kw) or {})
     for model, expect in (("openai/gpt-4o-mini", "openai/gpt-4o-mini"), (None, None)):
         seen.clear()
-        settings = types.SimpleNamespace(xai_api_key="k", inworld_api_key="k", inworld_model=model, bridge_sample_rate=16000,
+        settings = types.SimpleNamespace(inworld_api_key="k", inworld_model=model, bridge_sample_rate=16000,
                                          mock_mode=False, supabase_url=None, supabase_service_role_key=None)
-        gc.GrokAgentConversation(settings=settings, session_id="c", serializer=None, send_audio=None, send_control=None,
+        gc.AgentConversation(settings=settings, session_id="c", serializer=None, send_audio=None, send_control=None,
                                  on_ended=None, prompt="P", greeting=None, voice_id="v", transcript=None, provider="inworld")
         assert seen.get("model") == expect

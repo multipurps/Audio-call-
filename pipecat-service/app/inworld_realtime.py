@@ -16,7 +16,7 @@ from typing import Any
 
 import websockets
 
-from app.grok_realtime import RealtimeEvent
+from app.realtime_event import RealtimeEvent
 
 REALTIME_BASE = "wss://api.inworld.ai/api/v1/realtime/session"
 DEFAULT_MODEL = "google-ai-studio/gemini-2.5-flash"
