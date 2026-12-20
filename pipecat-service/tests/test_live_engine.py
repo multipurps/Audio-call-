@@ -197,9 +197,11 @@ def caller_pcm():
 def test_deepgram_env_is_rejected_with_a_clear_message():
     env = {"ASSISTANT_BRIDGE_SECRET": "x" * 32, "OPENAI_API_KEY": "sk-test-1234567890",
            "ASSISTANT_STT_PROVIDER": "deepgram", "ASSISTANT_STT_MODEL": "nova-3-general"}
-    s = load_settings(env)
-    with pytest.raises(ValueError, match="deepgram"):
-        s.validate(env)
+    # Rejected at load time (boot), with the dropped provider named.
+    from app.config import ConfigError
+
+    with pytest.raises(ConfigError, match="deepgram"):
+        load_settings(env)
 
 
 def test_deepgram_is_gone():
@@ -477,24 +479,28 @@ async def test_time_budget_is_read_from_the_brief_cued_and_enforced(fake, monkey
         await conv.stop("test")
 
 
-async def test_no_time_limit_in_the_brief_means_no_budget(fake, monkeypatch):
+async def test_no_time_limit_in_the_brief_means_global_cap_only(fake, monkeypatch):
     monkeypatch.setattr(FakeCallContext, "instructions", "Tell Ayo I will be there in 10 minutes.", raising=False)
     conv, *_ = make_live_conversation(fake, monkeypatch)
     await conv.start()
     try:
-        assert conv._wrapup.budget_secs is None
+        # Batch 2: credits bound call length and the service-wide maximum
+        # always applies, brief or no brief, kill switch or not.
+        assert conv._wrapup.budget_secs == 1800
     finally:
         await conv.stop("test")
 
 
-async def test_the_kill_switches_turn_both_behaviours_off(fake, monkeypatch):
+async def test_the_kill_switches_leave_the_credit_and_global_cap(fake, monkeypatch):
     monkeypatch.setattr(FakeCallContext, "instructions", "round it up within a minute", raising=False)
     conv, out, ctl, transcript, ctx = make_live_conversation(
         fake, monkeypatch, env_extra={"ASSISTANT_ENFORCE_TIME_BUDGET": "false", "ASSISTANT_FAREWELL_HANGUP": "false"}
     )
     await conv.start()
     try:
-        assert conv._wrapup.budget_secs is None
+        # Batch 2: credits bound call length and the service-wide maximum
+        # always applies, brief or no brief, kill switch or not.
+        assert conv._wrapup.budget_secs == 1800
         _fast_wrapup(conv)
         await conv.note_call_active("relay-signal")
         await asyncio.wait_for(fake.started.wait(), 5)

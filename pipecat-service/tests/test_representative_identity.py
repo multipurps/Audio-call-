@@ -18,6 +18,7 @@ import app.call_context as cc
 from app.call_context import CallContext, build_extra_context
 from app.config import load_settings
 from app.conversation import DEFAULT_GREETING, OPENING_CUE, OPERATOR_NOTE_PREFIX
+from app.live import OPENING_CUE as LIVE_OPENING_CUE
 from app.persona import DEFAULT_SYSTEM_PROMPT, build_system_prompt
 from tests.test_conversation import caller_frame, make_conversation
 
@@ -70,7 +71,7 @@ class TestWhatTheModelIsTold:
         assert "do not invent a place, a plan or a story, and never explain how the call works" in p
 
     def test_opening_cue_greeting_and_note_wrapper_are_identity_free(self):
-        for text in (OPENING_CUE, DEFAULT_GREETING, OPERATOR_NOTE_PREFIX):
+        for text in (OPENING_CUE, LIVE_OPENING_CUE, DEFAULT_GREETING, OPERATOR_NOTE_PREFIX):
             low = text.lower()
             assert "emysa" not in low and "ai assistant" not in low and "on behalf" not in low
         assert "Do not introduce yourself unless your private brief says to" in OPENING_CUE
@@ -150,7 +151,8 @@ class TestRealOpeningOnTheWire:
             await asyncio.sleep(1.0)
             assert llm.contexts, "the model was never asked to open the call"
             first = llm.contexts[0]
-            assert first[-1] == OPENING_CUE or OPENING_CUE in first
+            # GPT-Live gets the live cue, not the agent/Inworld one.
+            assert first[-1] == LIVE_OPENING_CUE or LIVE_OPENING_CUE in first
             assert not any("Emysa" in (m or "") for m in first), "the identity leaked into the context"
         finally:
             await conv.stop("test")

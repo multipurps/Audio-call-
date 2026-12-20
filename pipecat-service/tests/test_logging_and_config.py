@@ -405,7 +405,8 @@ class TestOpeningAndIdentity:
 
     def _prompt(self):
         # Join the source's backslash line continuations, then normalise spaces.
-        return " ".join(self._read("pipeline.py").replace("\\\n", "").split())
+        # The prompt lives in persona.py since the classic pipeline was dropped.
+        return " ".join(self._read("persona.py").replace("\\\n", "").split())
 
     def test_model_opens_the_call_from_the_persons_private_brief(self):
         src = self._read("conversation.py")

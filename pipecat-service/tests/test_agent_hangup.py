@@ -210,6 +210,7 @@ async def test_what_emysa_says_reaches_the_transcript_so_the_goodbye_backstop_ca
     notes = Notes()
     conv = make("inworld", brain=FakeBrain([["Take care, goodbye!"]]), greeting="Hi, Emysa here.", transcript=notes)
     await conv.start()
+    await conv.note_call_active("test")  # greeting is held until answer
     client = rig["client"]
     client.push("response_done")                                    # the greeting finished playing
     client.push("user_transcript", text="That's all, bye")

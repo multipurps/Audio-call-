@@ -72,18 +72,21 @@ def test_prompt_no_longer_trains_reflex_reactions():
     assert '"Mm, yeah."' not in p
     # The old backchannel policy asked for "mm"/"yeah" while they talk.
     assert 'light, occasional backchannels ("mm", "yeah")' not in p
-    assert "Stay quiet while they are telling you something" in p
+    assert "Mostly stay quiet while they are telling you something" in p
 
 
-def test_acknowledgement_sounds_are_suppressed_not_rationed():
+def test_acknowledgement_sounds_are_not_glue_and_listener_sounds_are_rare():
+    # Batch 4: one brief genuine listener sound during a longer story is
+    # allowed; reflex acknowledgement as glue between turns is still banned.
     rules = _section(_prompt(), "PRIVATE BEHAVIOR RULES", "CALL OBJECTIVE")
     flat = " ".join(rules.split())
-    for phrase in AUTOMATIC_ACKNOWLEDGEMENTS:
+    for phrase in ("I see", "Got it", "Right", "Good", "Great", "Perfect", "That's correct", "Hun"):
         assert f'"{phrase}"' in flat, phrase
     for phrase in ("Hmm", "I see", "Got it", "Right", "Yeah", "Yeahh", "Good", "Great", "Perfect", "That's correct", "Hun", "Mm-hmm"):
         assert phrase in AUTOMATIC_ACKNOWLEDGEMENTS
-    assert "not a conversational tool" in flat
-    assert "as glue between turns" in flat
+    assert "Acknowledgement sounds are not glue between turns" in flat
+    assert "a single brief listener sound" in flat
+    assert "never after every turn" in flat
     assert "Never swap in a different acknowledgement word" in flat
     # The old "allowed in rare moments" wording must be gone.
     assert "are not banned" not in flat and "rare moment" not in flat and "never a reflex" not in flat
@@ -267,7 +270,7 @@ def test_operator_supplied_prompt_owns_the_persona_but_never_switches_the_policy
     p = build_live_system_prompt(s, "Speaking as Ada.")
     assert "You are Ada. Be terse." in _section(p, "CHARACTER / PERSONALITY", "PRIVATE BEHAVIOR RULES")
     assert all(h in p for h in SECTION_ORDER)
-    assert "Acknowledgement sounds are not a conversational tool" in p
+    assert "Acknowledgement sounds are not glue between turns" in p
     assert "Speaking as Ada." in p
     assert validate_live_instructions(p) == []
 

@@ -148,16 +148,17 @@ async def test_no_chosen_voice_uses_the_built_in_default(patched):
 
 
 @pytest.mark.asyncio
-async def test_caller_audio_goes_up_as_it_arrives_at_16k_only(patched):
+async def test_caller_audio_goes_up_as_it_arrives_and_8k_is_upsampled(patched):
     clients, _ = patched
     conv = make_conv()
     await conv.start()
     await conv.push_audio(frame(16000, b"RING"))  # before answer: not sent
     await conv.note_call_active("test")
     await conv.push_audio(frame(16000, b"AAAA"))
-    await conv.push_audio(frame(8000, b"BBBB"))  # wrong rate: dropped
+    await conv.push_audio(frame(8000, b"BBBB"))  # carriers send 8 kHz: upsampled, not dropped
+    await conv.push_audio(frame(48000, b"DDDD"))  # above the bridge rate: dropped
     await conv.push_audio(frame(16000, b"CCCC"))
-    assert clients[0].sent_audio == [b"AAAA", b"CCCC"]
+    assert clients[0].sent_audio == [b"AAAA", b"BBBBBBBB", b"CCCC"]
 
 
 @pytest.mark.asyncio

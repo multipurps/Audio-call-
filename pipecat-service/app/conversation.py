@@ -728,7 +728,6 @@ class CallConversation(_BaseConversation):
         send_audio: Callable[[bytes], Awaitable[None]],
         send_control: Callable[[str], Awaitable[None]],
         on_ended: Callable[[str], Awaitable[None]] | None = None,
-        services: tuple[Any, Any, Any, Any] | None = None,
         platform: str | None = None,
         user_id: str | None = None,
         live_llm: Any = None,
@@ -745,7 +744,6 @@ class CallConversation(_BaseConversation):
         self._on_ended = on_ended
         #: Set when the call runs on the Emysa agent (see _start_agent_if_enabled).
         self._agent: Any = None
-        self._services = services
         #: Always "live" (GPT-Live); cloned voice runs on Inworld agent.
         self.engine = "live"
         self._live_llm_override = live_llm
@@ -792,7 +790,7 @@ class CallConversation(_BaseConversation):
         if (
             self.user_id
             and not self._settings.mock_mode
-            and self._services is None
+            and self._live_llm_override is None
             and trainer_engine(self._session_id) is None
         ):
             self._prefs_task = asyncio.create_task(
@@ -965,8 +963,8 @@ class CallConversation(_BaseConversation):
         saved Live voice. The two settings are never used in place of each other.
         """
         sid = self._session_id
-        if self._services is not None or self._settings.mock_mode:
-            self._engine_reason = "mock-or-injected-services"
+        if self._live_llm_override is not None or self._settings.mock_mode:
+            self._engine_reason = "mock-or-injected-live-service"
             clog("INFO", sid, f"[CALL ENGINE] selected={self._engine_label()}", reason=self._engine_reason)
             return
         uid = (getattr(self.call_context, "user_id", None) if self.call_context else None) or self.user_id
@@ -1367,10 +1365,7 @@ class CallConversation(_BaseConversation):
         return True
 
     async def push_audio(self, frame: Any) -> None:
-        if self._agent is not None:
-            await self._agent.push_audio(frame)
-            return
-        if self._stopped or self._task is None:
+        if self._stopped:
             return
         if isinstance(frame, InputAudioRawFrame):
             self._meter.note(
@@ -1380,16 +1375,27 @@ class CallConversation(_BaseConversation):
             )
             # Monitor: what the person on the call actually says. Published
             # per frame; with no listeners it is a dict lookup and nothing else.
-            get_hub().publish(
-                self._session_id, DIRECTION_CALLER, frame.sample_rate, frame.audio
-            )
+            # The agent publishes its own (resampled) caller audio, so only
+            # publish here on the live path or the monitor would double it.
+            if self._agent is None:
+                get_hub().publish(
+                    self._session_id, DIRECTION_CALLER, frame.sample_rate, frame.audio
+                )
             if not self.call_active and self._settings.answer_on_first_audio:
                 # Legacy relays only, explicitly opted in: caller audio is
                 # treated as proof the callee answered. The DEFAULT is off —
                 # the provider's answer event (ACAF `call_active`) is the
                 # source of truth, because early audio must never start the
-                # conversation timer while the phone is still ringing.
+                # conversation timer while the phone is still ringing. This
+                # must run before the agent/pipeline checks below: the live
+                # pipeline only launches on answer, so checking after them
+                # meant first audio could never answer the call at all.
                 await self.note_call_active("first-inbound-audio")
+        if self._agent is not None:
+            await self._agent.push_audio(frame)
+            return
+        if self._task is None:
+            return
         await self._task.queue_frame(frame)
 
     async def _speak_greeting(self) -> None:
@@ -1568,7 +1574,6 @@ class MockConversation(_BaseConversation):
         send_audio: Callable[[bytes], Awaitable[None]],
         send_control: Callable[[str], Awaitable[None]],
         on_ended: Callable[[str], Awaitable[None]] | None = None,
-        services: Any = None,
         platform: str | None = None,
         user_id: str | None = None,
     ) -> None:

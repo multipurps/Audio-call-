@@ -109,6 +109,8 @@ async def test_with_our_own_brain_inworld_does_not_write_replies_and_the_greetin
     conv = make_conv(FakeBrain([]))
     await conv.start()
     client = rig["client"]
+    assert client.spoken == []  # greeting held while ringing
+    await conv.note_call_active("test")
     assert turn_detection(client)["create_response"] is False       # Inworld never calls its own model
     assert client.session_update["audio"]["output"]["voice"] == "ws__mine"
     assert client.spoken == ["Hi, Emysa here."]
@@ -120,6 +122,7 @@ async def test_with_our_own_brain_inworld_does_not_write_replies_and_the_greetin
 async def test_without_a_brain_inworld_still_writes_its_own_replies(rig):
     conv = make_conv(None)
     await conv.start()
+    await conv.note_call_active("test")
     assert turn_detection(rig["client"])["create_response"] is True
     rig["client"].push("user_transcript", text="hello")
     await settle()
@@ -133,6 +136,7 @@ async def test_a_finished_turn_is_answered_by_the_brain_one_line_at_a_time(rig):
     notes = Notes()
     conv = make_conv(brain, transcript=notes)
     await conv.start()
+    await conv.note_call_active("test")
     client = rig["client"]
     client.push("response_done")                      # the greeting finished
     client.push("user_transcript", text="Can you help me?")
@@ -159,6 +163,7 @@ async def test_talking_over_the_agent_stops_the_reply_and_the_cut_off_audio(rig)
     brain = FakeBrain([["Let me explain.", "First, there is a lot to say."], ["Okay, go ahead."]], gate=gate)
     conv = make_conv(brain)
     await conv.start()
+    await conv.note_call_active("test")
     client = rig["client"]
     client.push("response_done")
     client.push("user_transcript", text="Tell me about it")
@@ -277,9 +282,15 @@ async def test_caller_audio_is_held_back_while_the_greeting_plays(rig, monkeypat
     monkeypatch.setattr(gc, "GREETING_HOLD_TAIL_SECS", 0.0)
     conv = make_conv(FakeBrain([]))
     await conv.start()
+    await conv.note_call_active("test")
     client = rig["client"]
+    from app.monitor import get_hub
+
+    listener = get_hub().subscribe("call-1")        # the user listening in live
     await conv.push_audio(FRAME)
     assert client.audio == []                       # held: the greeting has not even been generated yet
+    heard = await asyncio.wait_for(listener.get(), 1)
+    assert heard.endswith(b"mic")                   # ...but the user still hears the callee
     client.push("response_done")                    # Inworld finished generating the greeting
     await settle()
     conv.sender.pending = 40                        # ...but it is still playing out of the speaker
@@ -298,6 +309,7 @@ async def test_the_hold_can_never_leave_the_call_deaf(rig, monkeypatch):
     monkeypatch.setattr(gc, "GREETING_HOLD_MAX_SECS", 0.0)   # the end-of-greeting signal never arrives
     conv = make_conv(FakeBrain([]))
     await conv.start()
+    await conv.note_call_active("test")
     await conv.push_audio(FRAME)
     assert rig["client"].audio == [b"mic"]
     await conv.stop()
@@ -309,6 +321,7 @@ async def test_a_greeting_cut_off_by_noise_at_the_start_is_not_possible_but_real
     brain = FakeBrain([["Okay, go ahead with that."]])
     conv = make_conv(brain)
     await conv.start()
+    await conv.note_call_active("test")  # greeting plays; hold must protect it
     client = rig["client"]
     for _ in range(10):
         await conv.push_audio(FRAME)                # start-up noise is dropped, so Inworld hears nothing
@@ -326,6 +339,7 @@ async def test_a_blip_heard_as_a_word_is_not_a_turn(rig):
     brain = FakeBrain([["Never said."]])
     conv = make_conv(brain)
     await conv.start()
+    await conv.note_call_active("test")
     client = rig["client"]
     client.push("response_done")
     for junk in (".", "  ", "-", "?", "a"):

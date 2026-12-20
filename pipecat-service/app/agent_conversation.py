@@ -101,10 +101,9 @@ async def fetch_agent_link(settings: Settings, user_id: str | None, session_id: 
     return AgentLink(voice_id=str(rows[0]["voice_id"]) if rows[0].get("voice_id") else None, provider="inworld")
 
 
-
 async def resolve_inworld_key(settings: Settings) -> str | None:
     """The Inworld key: saved in admin (app_secrets) first, then the server setting. Cached a minute."""
-    cache = _INWORLD_KEY_CACHE
+    cache = _KEY_CACHE
     now = time.monotonic()
     if cache["value"] and now - cache["at"] < _KEY_TTL_SECS:
         return cache["value"]
@@ -124,9 +123,6 @@ async def resolve_inworld_key(settings: Settings) -> str | None:
     value = saved or getattr(settings, "inworld_api_key", None) or None
     cache.update(value=value, at=now)
     return value
-
-
-_INWORLD_KEY_CACHE: dict[str, Any] = {"value": None, "at": 0.0}
 
 
 class AgentConversation:
@@ -269,9 +265,11 @@ class AgentConversation:
             audio = self._upsampler.process(audio)
             if not audio:
                 return
+        # Monitor first: the user hears the callee live even while caller
+        # audio is held back from the agent during the greeting.
+        get_hub().publish(self._session_id, DIRECTION_CALLER, target, audio)
         if self._hold_caller_audio and not self._greeting_finished():
             return
-        get_hub().publish(self._session_id, DIRECTION_CALLER, target, audio)
         if not self.call_active:
             return  # ringing audio must not trigger the agent before answer
         await self._client.send_caller_audio(audio)

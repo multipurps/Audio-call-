@@ -1,9 +1,12 @@
 """Audio pipeline tests: greeting on answer, two-way audio, pacing, errors.
 
-The real Pipecat 1.11 pipeline runs here with offline stand-in STT/LLM/TTS
-services, so the wiring (aggregators, TTS, bridge output, pacing, ACAF
-serialization) is exercised without provider keys. The providers themselves
-are not exercised; only a live call can do that.
+The real Pipecat live pipeline runs here with an offline stand-in for the
+speech-to-speech service (injected via `live_llm=`), so the wiring
+(aggregators, transcript notes, bridge output, pacing, ACAF serialization)
+is exercised without provider keys. The provider itself is not exercised;
+only a live call can do that. There is no classic STT/LLM/TTS pipeline any
+more — a fake must go in the live slot or it would silently become a real
+provider call.
 """
 
 from __future__ import annotations
@@ -22,11 +25,10 @@ from pipecat.frames.frames import (
     LLMFullResponseEndFrame,
     LLMFullResponseStartFrame,
     LLMTextFrame,
+    SpeechOutputAudioRawFrame,
     TranscriptionFrame,
-    TTSAudioRawFrame,
 )
-from pipecat.processors.frame_processor import FrameProcessor
-from pipecat.services.tts_service import TTSService
+from pipecat.processors.frame_processor import FrameDirection, FrameProcessor
 
 from app.config import load_settings
 from app.conversation import CallConversation, PacedAudioSender, clog
@@ -38,69 +40,57 @@ from tests.test_integration_bridge import audio_frame, hello, receive_control
 RATE = 16000
 
 
-class FakeSTT(FrameProcessor):
-    """Emits a transcript after `after` inbound audio frames."""
+class FakeLiveLLM(FrameProcessor):
+    """Stand-in speech-to-speech service: speaks on the opening cue and
+    after a burst of caller audio, like the real live model would."""
 
-    def __init__(self, after: int = 10) -> None:
-        super().__init__(name="FakeSTT")
-        self._after = after
-        self._n = 0
-
-    async def process_frame(self, frame, direction):
-        await super().process_frame(frame, direction)
-        if isinstance(frame, InputAudioRawFrame):
-            self._n += 1
-            if self._n == self._after:
-                await self.push_frame(
-                    TranscriptionFrame(text="hello there", user_id="caller", timestamp=str(time.time()))
-                )
-            return
-        await self.push_frame(frame, direction)
-
-
-class FakeLLM(FrameProcessor):
-    def __init__(self, fail: bool = False) -> None:
-        super().__init__(name="FakeLLM")
+    def __init__(self, reply_chunks=None) -> None:
+        super().__init__(name="FakeLiveLLM")
         self.contexts: list[list[str]] = []
-        self._fail = fail
+        self.heard_frames = 0
+        self.spoken_chunks: list[str] = []
+        self._reply_chunks = reply_chunks or ["Sure, happy to help with that."]
+        self._replied_to_audio = False
+
+    async def _speak(self) -> None:
+        await self.push_frame(LLMFullResponseStartFrame())
+        for chunk in self._reply_chunks:
+            self.spoken_chunks.append(chunk)
+            await self.push_frame(LLMTextFrame(chunk))
+        pcm = b"".join(
+            struct.pack("<h", int(8000 * math.sin(2 * math.pi * 200 * i / RATE)))
+            for i in range(RATE // 2)
+        )
+        await self.push_frame(
+            SpeechOutputAudioRawFrame(audio=pcm, sample_rate=RATE, num_channels=1)
+        )
+        await self.push_frame(LLMFullResponseEndFrame())
 
     async def process_frame(self, frame, direction):
         await super().process_frame(frame, direction)
         if isinstance(frame, LLMContextFrame):
             self.contexts.append([m.get("content") for m in frame.context.get_messages()])
-            await self.push_frame(LLMFullResponseStartFrame())
-            await self.push_frame(LLMTextFrame("Sure, happy to help with that."))
-            await self.push_frame(LLMFullResponseEndFrame())
+            await self._speak()
+            return
+        if isinstance(frame, InputAudioRawFrame):
+            self.heard_frames += 1
+            if self.heard_frames == 10 and not self._replied_to_audio:
+                self._replied_to_audio = True
+                # The caller's final transcript travels upstream, as with
+                # the real live service; the reply comes back as speech.
+                await self.push_frame(
+                    TranscriptionFrame(text="hello there", user_id="caller", timestamp=str(time.time())),
+                    FrameDirection.UPSTREAM,
+                )
+                await self._speak()
             return
         await self.push_frame(frame, direction)
 
 
-class FakeTTS(TTSService):
-    def __init__(self) -> None:
-        from pipecat.services.settings import TTSSettings
-
-        super().__init__(
-            sample_rate=RATE,
-            push_stop_frames=True,
-            settings=TTSSettings(model=None, voice=None, language=None),
-        )
-
-    def can_generate_metrics(self) -> bool:
-        return True
-
-    async def run_tts(self, text, context_id):
-        pcm = b"".join(
-            struct.pack("<h", int(8000 * math.sin(2 * math.pi * 200 * i / RATE)))
-            for i in range(RATE // 2)
-        )
-        yield TTSAudioRawFrame(audio=pcm, sample_rate=RATE, num_channels=1, context_id=context_id)
-
-
-def make_conversation(greeting="Hello from test", extra_env=None):
+def make_conversation(greeting="Hello from test", extra_env=None, llm=None):
     env = {
         "ASSISTANT_BRIDGE_SECRET": "x" * 32,
         "OPENAI_API_KEY": "ok_test_key_value_123456",
-        "FISH_API_KEY": "fk_test_key_value_123456",
         "ASSISTANT_GREETING": greeting,
     }
     if extra_env:
@@ -121,14 +111,14 @@ def make_conversation(greeting="Hello from test", extra_env=None):
     async def send_control(t: str) -> None:
         ctl.append(t)
 
-    llm = FakeLLM()
+    llm = llm or FakeLiveLLM()
     conv = CallConversation(
         settings=settings,
         session_id="s1",
         serializer=ser,
         send_audio=send_audio,
         send_control=send_control,
-        services=(FakeSTT(), llm, FakeTTS(), None),
+        live_llm=llm,
     )
     return conv, out, ctl, llm
 
@@ -218,12 +208,12 @@ class TestGreetingOnAnswer:
         await conv.start()
         try:
             await conv.note_call_active("relay-signal")
-            for _ in range(20):
-                await conv.push_audio(caller_frame())
-                await asyncio.sleep(0.02)
             await asyncio.sleep(1.0)
-            assert llm.contexts, "the caller's turn never reached the LLM"
-            assert "Hi, it is Emysa" in llm.contexts[0]
+            assert llm.contexts, "the opening cue never reached the live model"
+            assert any(
+                "Open with something close to: Hi, it is Emysa" in (m or "")
+                for m in llm.contexts[0]
+            )
         finally:
             await conv.stop("test")
 
@@ -240,7 +230,7 @@ class TestTwoWayAudio:
                 await conv.push_audio(caller_frame())
                 await asyncio.sleep(0.02)
             await asyncio.sleep(1.5)
-            assert llm.contexts[-1][-1] == "hello there"
+            assert llm.heard_frames == 30, "caller audio never reached the live model"
             assert len(out) - before >= 20, "no reply audio after the caller spoke"
             assert conv.stats()["inboundFrames"] == 30
         finally:
@@ -416,42 +406,20 @@ class TestBridgeEndToEnd:
             assert len(app.state.service.registry) == 0
 
 
-class ChunkedLLM(FakeLLM):
-    """Streams the reply as OpenAI does: word tokens with their leading space."""
-
-    async def process_frame(self, frame, direction):
-        if isinstance(frame, LLMContextFrame):
-            await FrameProcessor.process_frame(self, frame, direction)
-            self.contexts.append([m.get("content") for m in frame.context.get_messages()])
-            await self.push_frame(LLMFullResponseStartFrame())
-            for chunk in ["Sure,", " happy", " to", " help", " you", " out."]:
-                await self.push_frame(LLMTextFrame(chunk))
-            await self.push_frame(LLMFullResponseEndFrame())
-            return
-        await super().process_frame(frame, direction)
-
-
-class RecordingTTS(FakeTTS):
-    def __init__(self) -> None:
-        super().__init__()
-        self.spoken: list[str] = []
-
-    async def run_tts(self, text, context_id):
-        self.spoken.append(text)
-        async for frame in super().run_tts(text, context_id):
-            yield frame
-
-
 class TestStreamedReplyKeepsItsSpaces:
-    async def test_tts_and_transcript_text_keep_word_spacing(self):
-        conv, out, _, _ = make_conversation(greeting="")
-        tts = RecordingTTS()
-        conv._services = (FakeSTT(), ChunkedLLM(), tts, None)
+    async def test_streamed_text_chunks_join_with_word_spacing(self):
+        # The live model streams word tokens with their leading space; the
+        # transcript/context join must not eat them ("happytohelpyou").
+        llm = FakeLiveLLM(
+            reply_chunks=["Sure,", " happy", " to", " help", " you", " out."]
+        )
+        conv, out, _, _ = make_conversation(greeting="", llm=llm)
         await conv.start()
         try:
             await conv.note_call_active("relay-signal")
             await asyncio.sleep(1.5)
-            spoken = "".join(tts.spoken)
-            assert "happy to help you out" in spoken, spoken
+            assert "".join(llm.spoken_chunks) == "Sure, happy to help you out."
+            contents = [m.get("content") or "" for m in conv._context.get_messages()]
+            assert any("happy to help you out" in c for c in contents), contents
         finally:
             await conv.stop("test")
