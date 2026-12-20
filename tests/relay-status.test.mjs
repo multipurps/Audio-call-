@@ -44,7 +44,7 @@ function fixture() {
           { speaker: 'user', content: 'Hi, can we confirm lunch at noon?', ts: iso(40_000) },
           { speaker: 'assistant', content: 'Of course — noon works.', ts: iso(35_000) },
         ],
-        created_at: iso(60_000), updated_at: iso(60_000),
+        created_at: iso(360_000), updated_at: iso(60_000), // placed 6 min ago: a 300s duration is plausible
       },
       {
         // A same-number call in ANOTHER conversation, created LATER — the

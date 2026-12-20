@@ -1698,3 +1698,18 @@ body.glassNavOn #tabScrim{display:none;}
 .underMaintenance{opacity:.55;}
 .maintTag{margin-left:auto;font-size:12px;font-weight:600;padding:3px 8px;border-radius:999px;background:rgba(255,255,255,.12);white-space:nowrap;}
 .lineChoiceBtn .maintTag{margin-left:8px;}
+
+/* Batch 5: people-first home + layout/a11y fixes */
+.dashBalanceWrap{margin:4px 0 14px;}
+.dashBalanceWrap .dashBalance{opacity:.92;}
+.screen{padding-bottom:calc(130px + env(safe-area-inset-bottom, 0px));}
+.sheetBody{padding-bottom:calc(64px + env(safe-area-inset-bottom, 0px));}
+.sheetBack{width:44px; height:44px;}
+.contactsAddBtn{width:44px; height:44px;}
+.keypadFab{left:auto; right:18px; transform:none; bottom:calc(96px + env(safe-area-inset-bottom, 0px));}
+.toggleSwitch::before{content:""; position:absolute; inset:-9px -4px;}
+.toggleSwitch:focus-visible,.profileCard.linkCard:focus-visible{outline:2px solid var(--accent); outline-offset:3px;}
+.profileCard{min-height:56px;}
+#callAnsweringSaveBtn{width:100%; min-height:48px;}
+.notifEmpty{color:var(--dim);}
+.dashActions{grid-template-columns:repeat(2, 1fr);}

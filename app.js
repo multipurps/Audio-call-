@@ -13,7 +13,8 @@ import { isAppCall, callAgainPlatform, transcriptSpeakerLabel, callTalked } from
 import { userError, friendlyAccountName } from './lib/userFacing.js';
 import * as Tutorial from './lib/tutorial.js';
 import { sheet, confirmSheet, promptSheet, successSheet, errorSheet, closeAllSheets } from './lib/statusSheet.js';
-import { mountPhoneField } from './lib/phoneField.js';
+import { mountPhoneField, parseInternational } from './lib/phoneField.js';
+import { isDeferred, defer } from './lib/firstRun.js';
 import { installOverlayStacking } from './lib/overlayStack.js';
 import { fileToWavBase64, looksLikeAudio, CLIP_MIN_SECONDS, CLIP_MAX_SECONDS } from './lib/voiceClip.js';
 import { pickFirstCallChannel, firstCallPrompt, firstCallExplainer } from './lib/firstCall.js';
@@ -456,6 +457,7 @@ function setPaywallUi(on) {
   $('addTimeTitle').textContent = on ? 'Get started' : 'Add credits';
 }
 async function passPaywall() {
+  if (isDeferred(localStorage, 'paywall', currentUser?.id)) return true; // exploring first; calls still need credit
   try { await Promise.race([loadBalance(), new Promise((r) => setTimeout(r, 6000))]); } catch { /* fail open */ }
   const b = homeBalance;
   if (!b || !b.payments || b.funded === undefined) return true;
@@ -466,7 +468,7 @@ async function passPaywall() {
   $('addTimeCopy').classList.add('hidden');
   $('addTimeScreen').classList.remove('hidden');
   renderAddTime();
-  $('addTimeLead').textContent = 'Buy credits to start using Emysa.\nYour assistant makes the calls for you.';
+  $('addTimeLead').textContent = 'Credits pay for call time. Explore first if you like — you only need credits when Emysa makes a call.';
   return false;
 }
 
@@ -498,6 +500,10 @@ async function enterApp(session) {
   document.querySelectorAll('.authPanel').forEach((p) => p.classList.remove('active'));
   if (step) { showOnboardingStep(step); return; }
   if (!(await passPaywall())) return;
+  enterHome();
+}
+
+function enterHome() {
   $('pendingBox').style.display = 'none';
   authScreen.classList.add('hidden');
   ensureNotificationsEnabled();
@@ -511,7 +517,8 @@ async function enterApp(session) {
   loadHome(true);
   loadNavAvatar();
   resumePaymentCheck();
-  maybeStartFirstCallTutorial();
+  // No auto-tutorial: first run lands on people with one clear next step.
+  // The guided tour stays available from Profile > Replay tutorial.
 }
 
 async function redeemPendingReferral() {
@@ -4697,9 +4704,10 @@ $('anamAvatarSelect')?.addEventListener('change', async (e) => {
 // Start call (video / audio): open Contacts first, the same as Call someone. Picking a person then
 // picks the line (Phone / WhatsApp / Telegram); video also asks Live or Avatar. Nothing is called until then.
 $('videoCallStart').addEventListener('click', () => {
-  if (needsTopUp()) { sendToAddTime(); return; }
-  showTab('contacts');
-  contactPickMode = 'video';
+  // Avatar video calls ride WhatsApp, which is paused — say so on the card
+  // and open the working avatar preview instead of dead-ending after taps.
+  $('pgBrief').value = '';
+  openSheet('sheet-playground');
 });
 $('audioCallStart').addEventListener('click', () => {
   if (needsTopUp()) { sendToAddTime(); return; }
@@ -4719,14 +4727,29 @@ function openChatWith(starter) {
   input.setSelectionRange(starter.length, starter.length);
 }
 const HOME_ACTIONS = {
-  call: () => showTab('contacts'),
-  schedule: () => openChatWith('Schedule a call with '),
-  followup: () => openChatWith('Follow up with '),
   ask: () => openChatWith('Find out '),
   import: openImportPicker,
 };
 document.querySelectorAll('#dashActions .dashAction').forEach((btn) => btn.addEventListener('click', () => HOME_ACTIONS[btn.dataset.action]?.()));
-$('dashNotifBtn').addEventListener('click', () => openSheet('sheet-notifications'));
+async function loadNotifications() {
+  const list = $('notificationsList');
+  try {
+    const { data, error } = await supabase.from('announcements')
+      .select('title, body, created_at').order('created_at', { ascending: false }).limit(20);
+    if (error || !data?.length) { list.innerHTML = '<p class="notifEmpty">No notifications yet.</p>'; return; }
+    list.textContent = '';
+    for (const n of data) {
+      const row = document.createElement('div');
+      row.className = 'profileCard';
+      const body = document.createElement('div'); body.className = 'cBody';
+      const title = document.createElement('div'); title.className = 'cValue'; title.textContent = n.title || 'Emysa';
+      const text = document.createElement('div'); text.className = 'hint'; text.textContent = n.body || '';
+      const when = document.createElement('div'); when.className = 'cLabel'; when.textContent = shortDateLabel(n.created_at);
+      body.append(title, text, when); row.appendChild(body); list.appendChild(row);
+    }
+  } catch { list.innerHTML = '<p class="notifEmpty">No notifications yet.</p>'; }
+}
+$('dashNotifBtn').addEventListener('click', () => { openSheet('sheet-notifications'); loadNotifications(); });
 $('dashPeopleAll').addEventListener('click', () => showTab('contacts'));
 // Chat history is imported per person, so Import Chat first asks who it is for,
 // then opens that person's existing WhatsApp history sheet (which has the file picker).
@@ -5053,7 +5076,13 @@ const HAPTICS_KEY = 'emysa_haptics_enabled';
 
 function setToggle(el, on) {
   el.classList.toggle('on', !!on);
+  if (el.getAttribute('role') === 'switch') el.setAttribute('aria-checked', on ? 'true' : 'false');
 }
+document.querySelectorAll('.toggleSwitch[role="switch"]').forEach((el) => {
+  el.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); el.click(); }
+  });
+});
 
 function escapeHtml(s) {
   const d = document.createElement('div');
@@ -5807,13 +5836,19 @@ $('memoriesClearAllBtn')?.addEventListener('click', async () => {
 
 // ---------- Call Settings ----------
 async function loadCallSettings() {
-  const resp = await authedFetch('/api/call-answering?action=settings');
-  if (!resp.ok) return;
-  const data = await resp.json();
+  // Defaults match the API (auto-retry on, record on, 25s) so the sheet
+  // never shows a state the server would not report.
+  let data = { auto_retry: true, record_calls: true, ring_seconds: 25 };
+  try {
+    const resp = await authedFetch('/api/call-answering?action=settings');
+    if (resp.ok) data = { ...data, ...(await resp.json()) };
+  } catch { /* keep defaults */ }
   setToggle($('autoRetryToggle'), data.auto_retry);
   setToggle($('recordCallsToggle'), data.record_calls);
   document.querySelectorAll('#ringSecondsGroup .segmentedBtn').forEach((btn) => {
-    btn.classList.toggle('active', Number(btn.dataset.value) === data.ring_seconds);
+    const active = Number(btn.dataset.value) === Number(data.ring_seconds);
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-pressed', active ? 'true' : 'false');
   });
 }
 $('autoRetryToggle').addEventListener('click', () => {
@@ -5828,8 +5863,9 @@ $('recordCallsToggle').addEventListener('click', () => {
 });
 document.querySelectorAll('#ringSecondsGroup .segmentedBtn').forEach((btn) => {
   btn.addEventListener('click', () => {
-    document.querySelectorAll('#ringSecondsGroup .segmentedBtn').forEach((b) => b.classList.remove('active'));
+    document.querySelectorAll('#ringSecondsGroup .segmentedBtn').forEach((b) => { b.classList.remove('active'); b.setAttribute('aria-pressed', 'false'); });
     btn.classList.add('active');
+    btn.setAttribute('aria-pressed', 'true');
     authedFetch('/api/call-answering?action=settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ring_seconds: Number(btn.dataset.value) }) });
   });
 });
@@ -6754,7 +6790,13 @@ function showSetupPanel(id) {
 async function loadLineState() {
   try {
     const resp = await authedFetch('/api/calls?action=line-get');
-    if (resp.ok) lineState = { ...(await resp.json()), loaded: true };
+    if (resp.ok) {
+      lineState = { ...(await resp.json()), loaded: true };
+      // Add-contact starts in the user's own country (from their calling
+      // line), not always the US. Only the empty-field default changes.
+      const own = parseInternational(lineState.line?.phoneNumber || '');
+      if (own?.iso) $('newContactPhone')?._phoneField?.setDefaultCountry?.(own.iso);
+    }
     else lineState.loaded = false;
   } catch { lineState.loaded = false; }
   applyChannelAvailability();
@@ -6811,6 +6853,7 @@ async function lineApi(action, { method = 'GET', body, query = '' } = {}) {
 // unknown state means no gate (the server still refuses Twilio without a line).
 async function onboardingStep() {
   await loadLineState();
+  if (isDeferred(localStorage, 'setup', currentUser?.id)) return null; // exploring first; line setup at call time / Profile
   if (lineState.loaded && !lineState.channels.phone && !lineState.channels.whatsapp && !lineState.channels.telegram) return 'line';
   try {
     const { data, error } = await supabase.from('profiles').select('setup_completed').eq('user_id', currentUser.id).maybeSingle();
@@ -6874,6 +6917,21 @@ $('lineSetupBack').addEventListener('click', () => {
   // Opened voluntarily means it was opened from Connected accounts (Profile) —
   // return there instead of wherever hiding authScreen happens to reveal.
   if (lineSetupVoluntary) openSheet('sheet-social-calling');
+});
+$('lineSetupSkip')?.addEventListener('click', () => {
+  defer(localStorage, 'setup', currentUser?.id);
+  stopLinePolls();
+  enterHome();
+});
+$('psSkip')?.addEventListener('click', () => {
+  defer(localStorage, 'setup', currentUser?.id);
+  enterHome();
+});
+$('addTimeExplore')?.addEventListener('click', () => {
+  defer(localStorage, 'paywall', currentUser?.id);
+  setPaywallUi(false);
+  $('addTimeScreen').classList.add('hidden');
+  enterHome();
 });
 $('lineRemoveLink').addEventListener('click', async () => {
   try { if (await removeCallingLine()) showLineSetup(); }

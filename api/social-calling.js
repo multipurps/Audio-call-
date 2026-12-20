@@ -2,6 +2,7 @@ import { getServiceClient, getAuthedUserId } from '../lib/supabaseAdmin.js';
 import { whatsappUnderMaintenance, WHATSAPP_MAINTENANCE_MESSAGE } from '../lib/whatsappMaintenance.js';
 import { minutesLeft, minutesGate } from '../lib/billing.js';
 import { guardRateLimit } from '../lib/rateLimit.js';
+import { relaySecretOk, clampRelayDuration } from '../lib/relayCallback.js';
 import { resolveWhatsappStatus } from '../lib/whatsappStatus.js';
 import { attemptStateForProviderStatus } from '../lib/callAttempts.js';
 import { describeSocialCallEnd } from '../lib/socialCallEnd.js';
@@ -121,19 +122,7 @@ const PLATFORM_LABELS = { whatsapp: 'WhatsApp', telegram: 'Telegram', signal: 'S
 async function relayCallStatus(req, res, supabase) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'POST only' });
   const incomingSecret = req.headers?.['x-relay-secret'] || req.headers?.['x-internal-secret'];
-  const validSecrets = [
-    process.env.RELAY_CALLBACK_SECRET,
-    process.env.MP_RELAY_INTERNAL_SECRET,
-    process.env.SOCIAL_RELAY_INTERNAL_SECRET,
-    process.env.WACALLS_INTERNAL_SECRET,
-    // The pipecat assistant service authenticates with the same bridge
-    // secret mp-relay/WaCalls use. It reports a call's end (with the final
-    // transcript) when the carrier's own callback never arrived, so a call
-    // that the assistant ended itself still gets its status, summary and
-    // chat follow-up instead of being stuck on "ringing" forever.
-    process.env.ASSISTANT_BRIDGE_SECRET,
-  ].filter(Boolean);
-  if (!incomingSecret || !validSecrets.includes(incomingSecret)) {
+  if (!relaySecretOk(incomingSecret)) {
     return res.status(401).json({ error: 'unauthorized' });
   }
 
@@ -286,6 +275,19 @@ async function relayCallStatus(req, res, supabase) {
     return res.status(200).json({ ok: true, callId: call.id, ignored: 'event from another attempt' });
   }
 
+  // A report naming a specific call that matches no row (or another user's
+  // row — the lookups above filter by body user) changes nothing: it must
+  // not create social_calls state for a body-supplied user id.
+  if (!call && (incomingCallId || platformCallIdCandidates.length)) {
+    return res.status(200).json({ ok: true, ignored: 'no matching call' });
+  }
+  if (call && bodyUserId && call.user_id !== bodyUserId) {
+    return res.status(200).json({ ok: true, ignored: 'user mismatch' });
+  }
+  // Duration is clamped to what this call could have lasted (see
+  // lib/relayCallback.js); the row, not the body, is the source of truth.
+  const trustedDuration = clampRelayDuration(durationSeconds, call);
+
   // A late "ringing" report must never pull an answered/finished call back.
   if (callStatus === 'ringing' && call && !['queued', 'ringing'].includes(call.status)) {
     return res.status(200).json({ ok: true, callId: call.id, ignored: 'late ringing' });
@@ -293,7 +295,7 @@ async function relayCallStatus(req, res, supabase) {
 
   if (call) {
     const callUpdate = { status: callStatus };
-    if (durationSeconds) callUpdate.duration_seconds = durationSeconds;
+    if (trustedDuration) callUpdate.duration_seconds = trustedDuration;
     // The answer event stamps answered_at once — the conversation timer and
     // the recorded talk duration both run from the actual answer.
     if (isAnswer && !call.answered_at) {
@@ -336,7 +338,7 @@ async function relayCallStatus(req, res, supabase) {
 
   if (peerIdentifier) {
     const socialCallUpdate = { status: callStatus };
-    if (durationSeconds) socialCallUpdate.duration_seconds = durationSeconds;
+    if (trustedDuration) socialCallUpdate.duration_seconds = trustedDuration;
     const { data: updatedSocialCalls } = await supabase
       .from('social_calls')
       .update(socialCallUpdate)
@@ -394,7 +396,7 @@ async function relayCallStatus(req, res, supabase) {
   if (effectiveSessionId && transitionedToTerminal && userId && !isAppCall) {
     const who = contactName || peerIdentifier || 'your contact';
     const channelName = PLATFORM_LABELS[platform] || 'Telegram';
-    const mins = durationSeconds ? Math.max(1, Math.round(durationSeconds / 60)) : null;
+    const mins = trustedDuration ? Math.max(1, Math.round(trustedDuration / 60)) : null;
     let text;
     if (summaryResult?.status === 'completed' && summaryResult.summary) {
       // The real summary IS the report — never a generic "Call finished".

@@ -113,10 +113,10 @@ test('the country lists the app builds also start on the United States', () => {
   assert.match(app, /rentCountry'\)\.value \|\| 'US'/);
 });
 
-test('the field keeps the page contract: the input value is the full number and clearing resets to the US', () => {
+test('the field keeps the page contract: the input value is the full number and clearing resets to the default country', () => {
   const src = read('lib/phoneField.js');
   assert.match(src, /Object\.defineProperty\(input, 'value'/);
-  assert.match(src, /iso = DEFAULT_COUNTRY; typed = '';/);
+  assert.match(src, /iso = defaultIso; typed = '';/);
   assert.match(src, /host: field\.closest\('dialog'\) \|\| undefined/, 'the picker opens inside a modal dialog when the field is in one');
   assert.match(read('lib/countries.js'), /export const DEFAULT_COUNTRY = 'US';/);
 });

@@ -22,10 +22,10 @@ test('bottom nav is Home / Chat / Recent / Profile and every tab has a screen', 
 });
 
 test('Home keeps the agreed pieces and none of the removed ones', () => {
-  for (const keep of ['Emysa', 'Your calls. Your people. Your voice.', 'Credits', 'Add credits', 'Video call', 'Audio call', 'Call as your AI avatar', 'Avatar', 'Live Swap', 'What can Emysa do?', 'Call someone', 'Schedule a call', 'Follow up for me', 'Ask / find something', 'Import Chat', 'Recent']) {
+  for (const keep of ['Emysa', 'Your calls. Your people. Your voice.', 'Credits', 'Add credits', 'Avatar video', 'Audio call', 'WhatsApp video is paused', 'Avatar', 'Live Swap', 'Ask / find something', 'Import Chat', 'Your people']) {
     assert.ok(home.includes(keep), keep);
   }
-  assert.deepEqual([...home.matchAll(/data-action="([a-z]+)"/g)].map((m) => m[1]), ['call', 'schedule', 'followup', 'ask', 'import']);
+  assert.deepEqual([...home.matchAll(/data-action="([a-z]+)"/g)].map((m) => m[1]), ['ask', 'import']); // schedule/follow-up chips removed: they only prefilled chat
   for (const gone of ['Things Emysa can handle', 'callsList', 'recentChatsList', 'Recent calls', 'contactsList', 'On your behalf', 'dashBehalfList', 'dashPeople"', 'What should Emysa handle?']) {
     assert.ok(!home.includes(gone), gone);
   }
@@ -48,8 +48,8 @@ test('top-right of Home is Notifications (not Profile) and opens its sheet', () 
 
 test('Home is a static hero + services + standalone Recent row (no card box, no welcome text)', () => {
   assert.ok(css.includes('#screen-home{overflow:hidden'));
-  const recent = home.slice(home.indexOf('aria-label="Recent"'), home.indexOf('id="screen-chat"'));
-  assert.ok(recent.includes('id="dashPeopleRow"') && !recent.includes('dashCard'));
+  const recent = home.slice(home.indexOf('aria-label="Recent"'), home.indexOf('dashBalanceWrap'));
+  assert.ok(recent.includes('id="dashPeopleRow"') && !recent.includes('dashCard'), 'people first, credits demoted below');
   assert.ok(!/Welcome/i.test(home));
 });
 
@@ -97,7 +97,8 @@ test('Home: video card uses the avatar picture, audio card keeps the GIF, no GIF
   assert.ok(audio.includes('id="dashHeroMedia"'), 'the GIF is the audio card background');
   const video = home.slice(home.indexOf('id="videoCallCard"'), home.indexOf('id="audioCallCard"'));
   assert.ok(video.includes('id="videoCardBg"') && !video.includes('dashHeroMedia'));
-  assert.ok(app.includes("contactPickMode = 'video'") && app.includes("contactPickMode = 'audio'"), 'Start call opens Contacts first, then the line, then the chat');
+  assert.ok(app.includes("contactPickMode = 'audio'"), 'audio Start call opens Contacts first');
+  assert.ok(video.includes('Preview avatar'), 'video card honestly routes to avatar preview while WhatsApp is paused');
   assert.ok(app.includes("`${m} credit${m === 1 ? '' : 's'}`") && !/\$\{m\} minute/.test(app));
   assert.ok(html.includes('id="sheet-avatar"') && html.includes('id="avatarSettingsBtn"'));
   assert.ok(html.includes('<symbol id="ic-avatar" viewBox="0 0 16 16">') && html.includes('d="m 8 1 c -1.65625 0 -3 1.34375 -3 3'));

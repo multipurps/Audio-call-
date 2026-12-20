@@ -26,7 +26,8 @@ async function callSettings(req, res, supabase, userId) {
       .select('auto_retry, record_calls, ring_seconds')
       .eq('user_id', userId)
       .maybeSingle();
-    if (error) return res.status(500).json({ error: error.message });
+    // Missing columns (migration not applied yet) mean defaults, not a broken sheet.
+    if (error && !/column|does not exist|schema cache/i.test(error.message || '')) return res.status(500).json({ error: error.message });
     return res.status(200).json({
       auto_retry: data?.auto_retry ?? true,
       record_calls: data?.record_calls ?? true,
