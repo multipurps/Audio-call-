@@ -289,25 +289,28 @@ async function listMessages(req, res, supabase, userId) {
   // Old rows may have source NULL (pre-sql/008): `source <> 'call'` drops
   // them in Postgres, so include nulls explicitly. If the source column
   // itself is missing in prod, fall back to an unfiltered read rather
-  // than failing the whole conversation.
-  let { data, error } = await supabase
-    .from('assistant_messages')
-    .select('*')
-    .eq('user_id', userId)
-    .eq('session_id', sessionId)
-    .or('source.is.null,source.neq.call')
-    .order('created_at', { ascending: true })
-    .limit(200);
+  // than failing the whole conversation. A thread shows its NEWEST 200
+  // messages (read newest-first, then put back in order), never its oldest.
+  // Last resort is a smaller read: a slow database must not hide a thread.
+  const read = (limit, filtered) => {
+    let q = supabase.from('assistant_messages').select('*').eq('user_id', userId).eq('session_id', sessionId);
+    if (filtered) q = q.or('source.is.null,source.neq.call');
+    return q.order('created_at', { ascending: false }).limit(limit);
+  };
+  let { data, error } = await read(200, true);
   if (error) {
-    ({ data, error } = await supabase
-      .from('assistant_messages')
-      .select('*')
-      .eq('user_id', userId)
-      .eq('session_id', sessionId)
-      .order('created_at', { ascending: true })
-      .limit(200));
+    console.error('listMessages: filtered read failed', { sessionId, message: error.message, code: error.code });
+    ({ data, error } = await read(200, false));
   }
-  if (error) return res.status(500).json({ error: error.message });
+  if (error) {
+    console.error('listMessages: unfiltered read failed', { sessionId, message: error.message, code: error.code });
+    ({ data, error } = await read(50, false));
+  }
+  if (error) {
+    console.error('listMessages: every read failed', { sessionId, message: error.message, code: error.code });
+    return res.status(500).json({ error: 'Could not load this conversation just now.' });
+  }
+  data = (data || []).slice().reverse();
   // Call plans are decoration on the thread; a missing/broken call_plans
   // table must never make the conversation itself unloadable.
   let messages = data || [];

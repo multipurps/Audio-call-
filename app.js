@@ -732,14 +732,27 @@ async function openChatSession(sessionId) {
   homeMessageIds.clear();
   $('homeChat').innerHTML = '';
   setHomeChatActive(false);
-  let resp = await authedFetch(`/api/assistant?action=messages&sessionId=${encodeURIComponent(sessionId)}`).catch(() => null);
+  const messagesUrl = `/api/assistant?action=messages&sessionId=${encodeURIComponent(sessionId)}`;
+  let offline = false;
+  const fetchMessages = () => authedFetch(messagesUrl).catch(() => { offline = true; return null; });
+  let resp = await fetchMessages();
   if (revision !== chatRevision) return;
+  if (resp?.status === 401) {
+    // The sign-in expired while the app sat in the background: get a fresh one and ask again.
+    try {
+      const { data } = await supabase.auth.refreshSession();
+      if (data?.session) currentSession = data.session;
+    } catch { /* falls through to the retry and the message below */ }
+    resp = await fetchMessages();
+    if (revision !== chatRevision) return;
+  }
   if (!resp?.ok) {
     // One quiet retry: a cold serverless function or a token mid-refresh
     // used to strand old conversations on an error bubble forever.
     await new Promise((r) => setTimeout(r, 900));
     if (revision !== chatRevision) return;
-    resp = await authedFetch(`/api/assistant?action=messages&sessionId=${encodeURIComponent(sessionId)}`).catch(() => null);
+    offline = false;
+    resp = await fetchMessages();
     if (revision !== chatRevision) return;
   }
   if (resp?.ok) {
@@ -749,7 +762,7 @@ async function openChatSession(sessionId) {
     const plan = [...(messages || [])].reverse().find((m) => m.call_plan?.status === 'pending' && new Date(m.call_plan.expires_at) > new Date())?.call_plan;
     if (plan) showPreCallContext({ contactId: plan.contact_id, toNumber: plan.to_number, name: plan.label, kind: plan.kind }, 'phone');
   } else {
-    appendChatBubble({ role: 'assistant', content: 'Could not load this conversation just now.', created_at: new Date().toISOString() });
+    appendChatBubble({ role: 'assistant', content: offline ? 'You seem to be offline. Check your connection and try again.' : resp?.status === 401 ? 'Your sign-in expired. Please sign in again.' : 'Could not load this conversation just now.', created_at: new Date().toISOString() });
     const retryBtn = document.createElement('button');
     retryBtn.type = 'button';
     retryBtn.className = 'chatRetryBtn';
