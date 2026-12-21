@@ -292,14 +292,18 @@ async function listMessages(req, res, supabase, userId) {
   // than failing the whole conversation. A thread shows its NEWEST 200
   // messages (read newest-first, then put back in order), never its oldest.
   // Last resort is a smaller read: a slow database must not hide a thread.
-  const read = (limit, filtered) => {
+  const read = (limit, filtered, newestFirst = false) => {
     let q = supabase.from('assistant_messages').select('*').eq('user_id', userId).eq('session_id', sessionId);
     if (filtered) q = q.or('source.is.null,source.neq.call');
-    return q.order('created_at', { ascending: false }).limit(limit);
+    return q.order('created_at', { ascending: !newestFirst }).limit(limit);
   };
+  // Oldest-first keeps exact order for normal threads; only a thread that
+  // fills the limit is re-read newest-first so its latest messages show.
   let { data, error } = await read(200, true);
+  let filtered = true;
   if (error) {
     console.error('listMessages: filtered read failed', { sessionId, message: error.message, code: error.code });
+    filtered = false;
     ({ data, error } = await read(200, false));
   }
   if (error) {
@@ -310,7 +314,10 @@ async function listMessages(req, res, supabase, userId) {
     console.error('listMessages: every read failed', { sessionId, message: error.message, code: error.code });
     return res.status(500).json({ error: 'Could not load this conversation just now.' });
   }
-  data = (data || []).slice().reverse();
+  if (!error && (data || []).length >= 200) {
+    const newest = await read(200, filtered, true);
+    if (!newest.error && newest.data) data = newest.data.slice().reverse();
+  }
   // Call plans are decoration on the thread; a missing/broken call_plans
   // table must never make the conversation itself unloadable.
   let messages = data || [];
