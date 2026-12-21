@@ -762,7 +762,10 @@ async function openChatSession(sessionId) {
     const plan = [...(messages || [])].reverse().find((m) => m.call_plan?.status === 'pending' && new Date(m.call_plan.expires_at) > new Date())?.call_plan;
     if (plan) showPreCallContext({ contactId: plan.contact_id, toNumber: plan.to_number, name: plan.label, kind: plan.kind }, 'phone');
   } else {
-    appendChatBubble({ role: 'assistant', content: offline ? 'You seem to be offline. Check your connection and try again.' : resp?.status === 401 ? 'Your sign-in expired. Please sign in again.' : 'Could not load this conversation just now.', created_at: new Date().toISOString() });
+    // Short reference (status + server code) so a failure can be traced in the logs.
+    const failRef = resp ? `Ref ${resp.status}-${resp.headers?.get?.('x-emysa-ref') || 'none'}` : 'Ref offline';
+    const failText = offline ? 'You seem to be offline. Check your connection and try again.' : resp?.status === 401 ? 'Your sign-in expired. Please sign in again.' : 'Could not load this conversation just now.';
+    appendChatBubble({ role: 'assistant', content: `${failText}\n\n${failRef}`, created_at: new Date().toISOString() });
     const retryBtn = document.createElement('button');
     retryBtn.type = 'button';
     retryBtn.className = 'chatRetryBtn';

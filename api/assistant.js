@@ -275,13 +275,19 @@ function titleFromText(text) {
 }
 
 async function listMessages(req, res, supabase, userId) {
+  // A short reference the app shows beside a load error, so one tap on a
+  // broken conversation can be matched to its exact line in the server log.
+  const ref = Math.random().toString(36).slice(2, 8);
+  res.setHeader?.('x-emysa-ref', ref);
+  console.log('listMessages: start', { ref, sessionId: req.query?.sessionId || null });
   if (req.method !== 'GET') return res.status(405).json({ error: 'GET only' });
   let sessionId = req.query?.sessionId || null;
   if (!sessionId) {
     try {
       sessionId = await resolveDefaultSession(supabase, userId);
     } catch (err) {
-      return res.status(500).json({ error: err.message });
+      console.error('listMessages: default session failed', { ref, message: err.message });
+      return res.status(500).json({ error: 'Could not load this conversation just now.' });
     }
   }
   if (!sessionId) return res.status(200).json({ messages: [], sessionId: null });
@@ -311,7 +317,7 @@ async function listMessages(req, res, supabase, userId) {
     ({ data, error } = await read(50, false));
   }
   if (error) {
-    console.error('listMessages: every read failed', { sessionId, message: error.message, code: error.code });
+    console.error('listMessages: every read failed', { ref, sessionId, message: error.message, code: error.code });
     return res.status(500).json({ error: 'Could not load this conversation just now.' });
   }
   if (!error && (data || []).length >= 200) {
