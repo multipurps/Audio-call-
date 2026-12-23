@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { placeFlyAICall } from '../lib/wacallsFlyCalls.js';
 import { flyAttachAI } from '../lib/wacallsFly.js';
 
-const env = { WACALLS_FLY_URL: 'https://wacalls.example.test/', WACALLS_FLY_API_KEY: 'k-123' };
+const env = { WACALLS_BACKEND: 'fly', WACALLS_FLY_URL: 'https://wacalls.example.test/', WACALLS_FLY_API_KEY: 'k-123' };
 
 // Just enough of the Supabase builder for the calls placeFlyAICall makes.
 function fakeSupabase({ linked = true } = {}) {

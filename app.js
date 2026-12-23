@@ -1940,7 +1940,12 @@ async function startAppCallSession() {
 // ---------- WhatsApp is under maintenance ----------
 // WaCalls is being repaired. Every way into WhatsApp (linking, calling, video calls) shows this instead.
 // To bring WhatsApp back: set WHATSAPP_MAINTENANCE to false here AND set WHATSAPP_MAINTENANCE=off on Vercel.
-const WHATSAPP_MAINTENANCE = true;
+const WHATSAPP_MAINTENANCE = false;
+// WhatsApp runs on the Render WaCalls, which has no video. Audio calls work; video comes back when WaCalls moves to a host with UDP.
+const WHATSAPP_VIDEO = false;
+function whatsappVideoDown() {
+  showNotice({ kind: 'info', title: 'WhatsApp video', message: 'WhatsApp video calls are paused for now. Audio calls on WhatsApp work.' });
+}
 const WHATSAPP_MAINTENANCE_MSG = 'WhatsApp is under maintenance. It will be back soon. You can still call on your phone line.';
 const WHATSAPP_ENTRY_SELECTOR = '#lineWaBtn, .callChannelItem[data-channel="whatsapp"], .contactMethod[data-method="whatsapp"], #whatsappConnectBtn, #whatsappPhoneSubmitBtn';
 function whatsappDown() {
@@ -2230,6 +2235,7 @@ async function findRecentSessionForContact(contactId) {
 }
 async function beginPreCall(target, channel, mode = 'audio') {
   if (WHATSAPP_MAINTENANCE && channel === 'whatsapp') return whatsappDown();
+  if (channel === 'whatsapp' && mode !== 'audio' && !WHATSAPP_VIDEO) return whatsappVideoDown();
   const existing = await findRecentSessionForContact(target.contactId);
   if (existing) await openChatSession(existing.id);
   else startNewChat(); // not in Recent yet: the first message creates their chat
@@ -2344,6 +2350,7 @@ function openContactMethods(contact, anchorEl) {
 async function startVideoOnWhatsApp(contact) {
   contactPickMode = null;
   if (WHATSAPP_MAINTENANCE) return whatsappDown();
+  if (!WHATSAPP_VIDEO) return whatsappVideoDown();
   const mode = await chooseVideoCallType();
   if (!mode) return;
   // Avatar takes instructions first, like an audio call: nothing is dialled until they are sent.
@@ -2729,6 +2736,7 @@ function flyOnUpdate(u) {
 }
 async function startFlyVideoCall({ contactName = '', toNumber = '', mode = 'avatar', brief = '' } = {}) {
   if (WHATSAPP_MAINTENANCE) return whatsappDown();
+  if (!WHATSAPP_VIDEO) return whatsappVideoDown();
   if (!window.WaCallsFlyCall || !window.WaCallsMedia || !window.WaCallsMediaCore) {
     return showNotice({ kind: 'error', title: 'WhatsApp video', message: 'The call engine did not load. Reload the app and try again.' });
   }

@@ -10,8 +10,8 @@ const app = read('app.js');
 const social = read('api/social-calling.js');
 const assistant = read('api/assistant.js');
 
-test('maintenance is on unless the switch is set to off', () => {
-  assert.equal(whatsappUnderMaintenance({}), true);
+test('maintenance is off unless the switch is set to on', () => {
+  assert.equal(whatsappUnderMaintenance({}), false);
   assert.equal(whatsappUnderMaintenance({ WHATSAPP_MAINTENANCE: 'on' }), true);
   assert.equal(whatsappUnderMaintenance({ WHATSAPP_MAINTENANCE: 'off' }), false);
   assert.match(WHATSAPP_MAINTENANCE_MESSAGE, /under maintenance/i);
@@ -24,9 +24,17 @@ function fakeDb() {
 }
 
 test('a linked WhatsApp account does not count as a usable line while under maintenance', async () => {
-  const channels = await availableChannels(fakeDb(), 'u1');
-  assert.equal(channels.whatsapp, false);
-  assert.equal(channels.telegram, true);
+  const before = process.env.WHATSAPP_MAINTENANCE;
+  process.env.WHATSAPP_MAINTENANCE = 'on';
+  try {
+    const channels = await availableChannels(fakeDb(), 'u1');
+    assert.equal(channels.whatsapp, false);
+    assert.equal(channels.telegram, true);
+  } finally {
+    if (before === undefined) delete process.env.WHATSAPP_MAINTENANCE; else process.env.WHATSAPP_MAINTENANCE = before;
+  }
+  const back = await availableChannels(fakeDb(), 'u1');
+  assert.equal(back.whatsapp, true);
 });
 
 test('the server refuses every WhatsApp action and WhatsApp call with 503', () => {
@@ -38,7 +46,7 @@ test('the server refuses every WhatsApp action and WhatsApp call with 503', () =
 });
 
 test('every WhatsApp door in the app shows the maintenance message', () => {
-  assert.match(app, /const WHATSAPP_MAINTENANCE = true;/);
+  assert.match(app, /const WHATSAPP_MAINTENANCE = false;/);
   // one capture-phase guard covers: Connect, Get code, the line picker, the call menu and the contact sheet
   for (const sel of ['#lineWaBtn', 'data-channel="whatsapp"', 'data-method="whatsapp"', '#whatsappConnectBtn', '#whatsappPhoneSubmitBtn']) {
     assert.ok(app.includes(sel), sel);
@@ -51,4 +59,11 @@ test('every WhatsApp door in the app shows the maintenance message', () => {
   assert.match(app, /statusEl\.textContent = 'Under maintenance'/);
   // a saved WhatsApp line is never restored as the default
   assert.match(app, /saved === 'whatsapp' && !WHATSAPP_MAINTENANCE/);
+});
+
+test('WhatsApp is back for audio: video is paused with a plain message and never reaches the video call engine', () => {
+  assert.match(app, /const WHATSAPP_VIDEO = false;/);
+  assert.match(app, /startVideoOnWhatsApp\(contact\) \{[\s\S]{0,160}!WHATSAPP_VIDEO\) return whatsappVideoDown\(\)/);
+  assert.match(app, /startFlyVideoCall\([^)]*\) \{[\s\S]{0,160}!WHATSAPP_VIDEO\) return whatsappVideoDown\(\)/);
+  assert.match(app, /channel === 'whatsapp' && mode !== 'audio' && !WHATSAPP_VIDEO\) return whatsappVideoDown\(\)/);
 });

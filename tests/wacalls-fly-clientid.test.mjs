@@ -5,7 +5,7 @@ import {
   flyCreateSession, flyDeleteSession,
 } from '../lib/wacallsFly.js';
 
-const env = { WACALLS_FLY_URL: 'https://wacalls.example.test/', WACALLS_FLY_API_KEY: 'k-123' };
+const env = { WACALLS_BACKEND: 'fly', WACALLS_FLY_URL: 'https://wacalls.example.test/', WACALLS_FLY_API_KEY: 'k-123' };
 
 // Records each request's path and headers; answers every call with a small JSON body.
 function recorder() {
