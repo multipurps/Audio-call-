@@ -1,5 +1,5 @@
 import { assistantCallIdentity } from './callIdentity.js';
-import { briefLines, loadSpeakerProfile, representativeRules, speakerSituation, whereYouAreLine } from './representative.js';
+import { briefLines, loadSpeakerProfile, representativeRules, speakerSituation, whereYouAreLine } from '../lib/representative.js';
 import {
   createInitialEmotionState,
   appraiseTurn,

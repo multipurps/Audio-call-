@@ -9,7 +9,7 @@ import {
 import { appraiseTurn, createInitialEmotionState } from '../lib/emotionEngine.js';
 import { parseAvatarBrief, buildAvatarCallPrompt, fetchAvatarCallMemory } from '../lib/anamLink.js';
 import { buildAvatarPrompt } from '../lib/anamSession.js';
-import { speakerSituation } from '../server/representative.js';
+import { speakerSituation } from '../lib/representative.js';
 
 // --- 1. Anam avatar identity: the avatar IS the user ------------------------
 

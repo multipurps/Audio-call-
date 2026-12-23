@@ -1,13 +1,13 @@
 // One identity model for EVERY call: the person who set the call up is the
 // speaker; Emysa is infrastructure. The WhatsApp/Telegram service carries these
 // rules in Python (pipecat-service/app/persona.py); the Twilio relays carry them
-// from server/representative.js. These tests fail if either side drifts.
+// from lib/representative.js. These tests fail if either side drifts.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
   briefLines, loadSpeakerProfile, representativeRules, speakerSituation, whereYouAreLine,
-} from '../server/representative.js';
+} from '../lib/representative.js';
 
 const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
 const flat = (s) => s.replace(/\\\n/g, '').replace(/\s+/g, ' ');
@@ -66,7 +66,7 @@ test('Python and Node carry the same identity sentences', () => {
 test('both Twilio relays use the shared rules; only the callback kind keeps the assistant', () => {
   for (const file of ['server/relay.js', 'server/patter-relay.js']) {
     const src = read(file);
-    assert.match(src, /from '\.\/representative\.js'/, file);
+    assert.match(src, /from '\.\.\/lib\/representative\.js'/, file);
     assert.match(src, /representativeRules\(\)/, file);
     assert.match(src, /loadSpeakerProfile\(supabase, call\.user_id\)/, file);
     assert.doesNotMatch(src, /don't confirm it and don't deny it/, `${file} still evades a sincere question`);

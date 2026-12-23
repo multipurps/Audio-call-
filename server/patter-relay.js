@@ -1,7 +1,7 @@
 // LEGACY: this entry point drives calls through the Patter SDK's Twilio carrier, and Patter has no SignalWire carrier.
 // The deployed relay now starts server/relay.js (see package.json). Kept only because tests import helpers from here.
 import { assistantCallIdentity } from './callIdentity.js';
-import { briefLines, loadSpeakerProfile, representativeRules, speakerSituation, whereYouAreLine } from './representative.js';
+import { briefLines, loadSpeakerProfile, representativeRules, speakerSituation, whereYouAreLine } from '../lib/representative.js';
 import {
   createInitialEmotionState,
   appraiseTurn,
