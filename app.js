@@ -6715,7 +6715,7 @@ function showWhatsappPairingCode(code) {
   $('whatsappPairingCopy').disabled = !code;
 }
 
-async function startWhatsappLink() {
+async function startWhatsappLink(attempt = 0) {
   if (WHATSAPP_MAINTENANCE) return whatsappDown();
   whatsappLinking = true;
   $('whatsappLoginError').textContent = 'Getting your link ready…';
@@ -6727,6 +6727,12 @@ async function startWhatsappLink() {
   try {
     const resp = await authedFetch('/api/social-calling?action=whatsapp-start', { method: 'POST' });
     const data = await resp.json();
+    if (resp.status === 503 && /waking up/i.test(data.error || '') && attempt < 4) {
+      // The free WhatsApp service sleeps when idle and takes a minute to start: keep trying on its own.
+      $('whatsappLoginError').textContent = 'WhatsApp is waking up. This takes about a minute…';
+      setTimeout(() => { if (whatsappLinking) startWhatsappLink(attempt + 1); }, 12000);
+      return;
+    }
     if (!resp.ok) throw new Error(data.error || 'Could not start WhatsApp link');
     $('whatsappLoginError').textContent = '';
     if (data.qr) $('whatsappQrImg').src = data.qr;

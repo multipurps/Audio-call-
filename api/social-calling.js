@@ -6,7 +6,7 @@ import { relaySecretOk, clampRelayDuration } from '../lib/relayCallback.js';
 import { resolveWhatsappStatus } from '../lib/whatsappStatus.js';
 import { attemptStateForProviderStatus } from '../lib/callAttempts.js';
 import { describeSocialCallEnd } from '../lib/socialCallEnd.js';
-import { wacallsCreateSession, wacallsDetail, wacallsPairWithCode, wacallsDelete, wacallsSessionExists, wacallsPlaceAICall, wacallsHangup, resolveAIVoiceId } from '../lib/wacallsClient.js';
+import { wacallsCreateSession, wacallsDetail, wacallsPairWithCode, wacallsDelete, wacallsSessionExists, wacallsAwake, wacallsPlaceAICall, wacallsHangup, resolveAIVoiceId } from '../lib/wacallsClient.js';
 import { flyEnabled, flyEndCall } from '../lib/wacallsFly.js';
 import { startFlyWhatsappCall, relayFlyOffer, videoStartFly, videoAcceptFly, endFlyCall, stateFlyCall, placeFlyAICall } from '../lib/wacallsFlyCalls.js';
 import { mpRelayRequest } from '../lib/mpRelayClient.js';
@@ -599,8 +599,11 @@ async function getOrCreateWacallsSession(supabase, userId, phone) {
   return created.id;
 }
 
+const WHATSAPP_WAKING = 'WhatsApp is waking up. Wait about a minute, then tap Connect again.';
+
 async function whatsappStart(req, res, supabase, userId) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'POST only' });
+  if (!(await wacallsAwake())) return res.status(503).json({ error: WHATSAPP_WAKING });
   const sessionId = await getOrCreateWacallsSession(supabase, userId, null);
   const detail = await wacallsDetail(userId, sessionId);
   return res.status(200).json({ qr: detail.qr || null, status: detail.paired ? 'connected' : 'pending_qr' });
@@ -610,6 +613,7 @@ async function whatsappStartWithPhone(req, res, supabase, userId) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'POST only' });
   const phone = (req.body?.phone || '').trim();
   if (!phone) return res.status(400).json({ error: 'phone required (with country code, e.g. +14155552671)' });
+  if (!(await wacallsAwake())) return res.status(503).json({ error: WHATSAPP_WAKING });
   const { data: row } = await supabase.from('whatsapp_accounts').select('wacalls_session_id').eq('user_id', userId).maybeSingle();
   let sessionId = row?.wacalls_session_id || null;
   // A stale id (WaCalls no longer has the session) is replaced by a fresh one below.

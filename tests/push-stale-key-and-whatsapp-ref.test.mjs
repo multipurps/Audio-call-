@@ -14,3 +14,10 @@ test('a WhatsApp link failure is logged with a Ref and never shows a bare "Not f
   assert.match(s, /\(Ref \$\{status\}-\$\{ref\}\)/);
   assert.match(s, /\^not found\$/i);
 });
+
+test('the WhatsApp link checks the relay is awake first and the app retries while it wakes', () => {
+  const s = read('api/social-calling.js');
+  assert.equal((s.match(/await wacallsAwake\(\)/g) || []).length, 2);
+  assert.match(s, /WhatsApp is waking up\. Wait about a minute/);
+  assert.match(read('app.js'), /resp\.status === 503 && \/waking up\/i/);
+});
