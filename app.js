@@ -1090,6 +1090,7 @@ async function sendChatMessage(text, onReply, source = 'text', channel = null) {
   const data = await resp.json().catch(() => ({
     error: resp.status >= 500 ? `The server had a problem (error ${resp.status}). Please try again.` : 'Unexpected response from the server.',
   }));
+  if (data.ref && typeof data.error === 'string') data.error = `${data.error} (Ref ${resp.status}-${data.ref})`;
   if (revision !== chatRevision) return;
   if (!resp.ok) {
     const errText = data.error || 'Something went wrong.';

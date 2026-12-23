@@ -55,6 +55,21 @@ import { guardRateLimit } from '../lib/rateLimit.js';
 // speech. Groq was removed entirely — the model this app used there was
 // decommissioned, and no path may silently fall back to it.
 export default async function handler(req, res) {
+  // Last line of defence: an exception nobody caught used to end as a bare
+  // platform 500 with nothing in the logs. Log the real cause with a short
+  // reference and answer in the app's normal JSON shape.
+  try {
+    return await handleAssistant(req, res);
+  } catch (err) {
+    const ref = Math.random().toString(36).slice(2, 8);
+    console.error('assistant: unhandled error', { ref, action: req.query?.action || req.body?.action, message: String(err?.message || err).slice(0, 300), stack: String(err?.stack || '').split('\n').slice(0, 6).join(' | ') });
+    if (res.headersSent) return;
+    res.setHeader?.('x-emysa-ref', ref);
+    return res.status(500).json({ error: 'Something went wrong on our side. Please try again.', ref });
+  }
+}
+
+async function handleAssistant(req, res) {
   const supabase = getServiceClient();
   if (req.query?.action === 'anam-llm') return anamLlmRoute(req, res, supabase);
   const userId = await getAuthedUserId(req, supabase);
