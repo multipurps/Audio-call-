@@ -2,7 +2,7 @@ import { LIVE_STATUSES, maskNumber, pctChange, summariseChannels, dailySeries, s
 import { randomUUID } from 'crypto';
 import { sendWelcomeOnce } from '../lib/welcome.js';
 import webpush from 'web-push';
-import { readVapid, classifyPushFailure, summarizeFailures } from '../lib/vapid.js';
+import { readVapid, classifyPushFailure, isDeadSubscription, summarizeFailures } from '../lib/vapid.js';
 import { getServiceClient, getAdminAccess, normEmail, maskEmail } from '../lib/supabaseAdmin.js';
 import { AI_ACTIONS, handleAiAction } from '../lib/aiBehaviorAdmin.js';
 import { keysStatus, keysSave } from '../lib/secrets.js';
@@ -342,7 +342,7 @@ async function sendAnnouncement(req, res, supabase) {
         const why = classifyPushFailure(err);
         failures.push(why);
         console.warn(`send-announcement: send failed status=${why.status || 'none'} kind=${why.kind} ${String(err?.body || err?.message || '').slice(0, 160)}`);
-        if (err.statusCode === 410 || err.statusCode === 404) {
+        if (isDeadSubscription(err)) {
           removed++;
           await supabase.from('push_subscriptions').delete().eq('id', sub.id);
         }

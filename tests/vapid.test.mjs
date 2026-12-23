@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import webpush from 'web-push';
-import { publicKeyFromPrivate, readVapid, subjectProblem, classifyPushFailure, summarizeFailures, cleanSubject, cleanKey } from '../lib/vapid.js';
+import { publicKeyFromPrivate, readVapid, subjectProblem, classifyPushFailure, isDeadSubscription, summarizeFailures, cleanSubject, cleanKey } from '../lib/vapid.js';
 
 const good = webpush.generateVAPIDKeys();
 const other = webpush.generateVAPIDKeys();
@@ -65,10 +65,12 @@ test('with the derived key, the signed request carries the key the device subscr
 test('a failure is explained in words an admin can act on', () => {
   assert.equal(classifyPushFailure({ statusCode: 410 }).kind, 'expired');
   assert.equal(classifyPushFailure({ statusCode: 404 }).kind, 'expired');
-  const r = classifyPushFailure({ statusCode: 403, body: 'VapidPkHashMismatch' });
-  assert.equal(r.kind, 'rejected');
-  assert.match(r.reason, /different key/);
-  assert.match(r.reason, /VapidPkHashMismatch/);
+  const r = classifyPushFailure({ statusCode: 400, body: '{"reason":"VapidPkHashMismatch"}' });
+  assert.equal(r.kind, 'staleKey');
+  assert.match(r.reason, /older notification key/);
+  assert.equal(isDeadSubscription({ statusCode: 400, body: 'VapidPkHashMismatch' }), true);
+  assert.equal(isDeadSubscription({ statusCode: 403, body: 'bad signature' }), false);
+  assert.equal(classifyPushFailure({ statusCode: 403, body: 'nope' }).kind, 'rejected');
   assert.equal(classifyPushFailure({ statusCode: 401, body: 'bad jwt' }).kind, 'rejected');
   assert.equal(classifyPushFailure({ statusCode: 429 }).kind, 'rate');
   assert.equal(classifyPushFailure({ statusCode: 503 }).kind, 'service');

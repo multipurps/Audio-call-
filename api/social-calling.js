@@ -107,7 +107,19 @@ export default async function handler(req, res) {
   } catch (err) {
     // Both relayRequest() (Telegram) and the wacalls* client (WhatsApp)
     // throw with statusCode set for anything the relay itself reported.
-    return res.status(err.statusCode || 500).json({ error: err.message || 'Social calling request failed' });
+    const status = err.statusCode || 500;
+    let message = err.message || 'Social calling request failed';
+    // WhatsApp link steps: log what really failed and show a short reference beside a plain sentence.
+    const action = String(req.query?.action || '');
+    if (action.startsWith('whatsapp-') && status >= 400 && ![401, 402, 429].includes(status)) {
+      const ref = Math.random().toString(36).slice(2, 8);
+      console.error('social-calling: whatsapp step failed', { ref, action, status, message: String(err.message).slice(0, 200), fromRelay: err.fromRelay ?? null, host: err.relayHost || null, path: err.relayPath || null });
+      // The relay did not answer in its own words (platform page, sleeping or missing service, wrong address).
+      if (err.relayHost && err.fromRelay === false) message = 'WhatsApp is not answering right now. It may be waking up. Wait a minute and tap Connect again.';
+      else if (/^not found$/i.test(String(message).trim())) message = 'WhatsApp could not start the link. Tap Connect to try again.';
+      message = `${message} (Ref ${status}-${ref})`;
+    }
+    return res.status(status).json({ error: message });
   }
 }
 
