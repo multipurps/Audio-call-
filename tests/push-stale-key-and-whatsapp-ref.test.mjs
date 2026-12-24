@@ -41,3 +41,26 @@ test('minutes held for a WhatsApp/Telegram attempt are released when no call is 
 test('the chat message box is not trapped under the fade above the nav', () => {
   assert.match(read('styles.css'), /\.screen:not\(#screen-chat\)\{isolation:isolate;\}/);
 });
+
+test('leftover holds are released when the user has no live call', async () => {
+  const { releaseStaleReservations } = await import('../lib/creditReservation.js');
+  const make = (liveCalls) => {
+    const updates = [];
+    const chain = (table) => {
+      const q = { _t: table, _f: [] };
+      const api = {
+        select: () => api, eq: () => api, in: () => api, gt: () => api, is: () => api,
+        limit: () => Promise.resolve({ data: liveCalls, error: null }),
+        update: (v) => { updates.push(v); return { eq: () => ({ is: () => ({ select: () => Promise.resolve({ data: [{ id: 'r1' }, { id: 'r2' }], error: null }) }) }) }; },
+      };
+      return api;
+    };
+    return { from: chain, updates };
+  };
+  const idle = make([]);
+  assert.equal(await releaseStaleReservations(idle, 'u1'), 2);
+  assert.equal(idle.updates.length, 1);
+  const busy = make([{ id: 'c1' }]);
+  assert.equal(await releaseStaleReservations(busy, 'u1'), 0);
+  assert.equal(busy.updates.length, 0);
+});
