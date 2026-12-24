@@ -103,6 +103,8 @@ img{display:block; max-width:100%;}
   display:none;
 }
 .screen.active{display:block;}
+/* Anything inside a tab screen (sticky headers, raised cards) stays below the fade under the bottom nav, never over it. */
+.screen{isolation:isolate;}
 .screen.fadeIn{animation:screenFadeIn 0.25s ease backwards;} /* not "both": a kept transform makes position:fixed children (the keypad button) scroll with the list */
 @keyframes screenFadeIn{from{opacity:0; transform:translateY(6px);} to{opacity:1; transform:translateY(0);}}
 
@@ -1267,7 +1269,7 @@ dialog button:focus, dialog button:focus-visible, .callChannelMenu button:focus-
 
 /* ---------- Bottom nav legibility: the icons stay bare and independent. Whatever scrolls underneath them fades and
    blurs out first, and inactive icons are brighter, so nothing collides with them. ---------- */
-#tabScrim{position:absolute; left:0; right:0; bottom:0; z-index:8; pointer-events:none;
+#tabScrim{position:absolute; left:0; right:0; bottom:0; z-index:9; pointer-events:none;
   height:calc(var(--tabbar-h, 76px) + 40px + env(safe-area-inset-bottom, 0px));
   background:linear-gradient(to top, var(--coffee) 0%, transparent 100%);
   background:linear-gradient(to top, var(--coffee) 0%, color-mix(in srgb, var(--coffee) 90%, transparent) 38%, transparent 100%);
@@ -1620,7 +1622,7 @@ body::before{content:""; position:absolute; top:0; left:0; right:0; height:var(-
 #glassTabHost{position:absolute; left:50%; bottom:max(14px, env(safe-area-inset-bottom, 0px)); transform:translateX(-50%); z-index:11; display:none;}
 body.glassNavOn #glassTabHost{display:block;}
 body.glassNavOn #tabBar{visibility:hidden; pointer-events:none;}
-body.glassNavOn #tabScrim{display:none;}
+/* the fade under the nav stays on with the glass nav too */
 .gtIcon{display:inline-flex;} .gtIcon svg{width:24px; height:24px; display:block; fill:none;} .gtIcon svg[fill="none"] path[fill]{fill:currentColor;}
 
 /* Selected-tab icon animations: each plays once when its tab becomes active. */
