@@ -21,3 +21,12 @@ test('the WhatsApp link checks the relay is awake first and the app retries whil
   assert.match(s, /WhatsApp is waking up\. Wait about a minute/);
   assert.match(read('app.js'), /resp\.status === 503 && \/waking up\/i/);
 });
+
+test('a leftover Fly address in WACALLS_RELAY_URL is ignored; the Render relay is used', async () => {
+  const { relayUrlFrom } = await import('../lib/wacallsClient.js');
+  assert.equal(relayUrlFrom('https://wacalls.fly.dev'), 'https://wacalls-relay.onrender.com');
+  assert.equal(relayUrlFrom('https://emysa-wacalls.fly.dev/'), 'https://wacalls-relay.onrender.com');
+  assert.equal(relayUrlFrom(''), 'https://wacalls-relay.onrender.com');
+  assert.equal(relayUrlFrom(undefined), 'https://wacalls-relay.onrender.com');
+  assert.equal(relayUrlFrom('https://relay.test/'), 'https://relay.test');
+});
