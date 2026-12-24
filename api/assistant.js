@@ -848,11 +848,19 @@ async function sendMessage(req, res, supabase, userId) {
         newMessages.push(await insertMessage(supabase, userId, sessionId, 'assistant', gate.error, null, msgSource));
         return await respond();
       }
+      // The minutes held for this attempt are given back on every path that does not end up dialling (the
+      // announce step, a bad number, a duplicate, a failed dial). Otherwise they stay held for 35 minutes and the
+      // next try is refused with "Your other live call is using your remaining minutes".
+      const releaseHeld = async () => {
+        if (!gate.reservationId) return;
+        try { await supabase.from('credit_reservations').update({ released_at: new Date().toISOString() }).eq('id', gate.reservationId).is('released_at', null); } catch { /* expiry is the backstop */ }
+      };
       // Fail fast, before the relay round-trip: WhatsApp/Telegram calls only
       // resolve to a real account with a full international number — no way
       // to guess a country code for a bare local-format number.
       const digitsOnly = toNumber.replace(/[\s()-]/g, '');
       if (!/^\+[1-9]\d{7,14}$/.test(digitsOnly)) {
+        await releaseHeld();
         const who = contact?.name ? `${contact.name}'s saved number (${toNumber})` : `That number (${toNumber})`;
         newMessages.push(await insertMessage(supabase, userId, sessionId, 'assistant', `${who} needs a country code to call on ${channelName} — e.g. +14155552671. Update the contact or give me the full number.`, null, msgSource));
         return await respond();
@@ -885,6 +893,7 @@ async function sendMessage(req, res, supabase, userId) {
         });
       };
       const markSocialRowFailed = async (callRow, reason, classification) => {
+        await releaseHeld();
         if (!callRow) return;
         await markCallFailed(supabase, callRow.id, reason, {
           scope: classification?.scope || null,
@@ -904,6 +913,7 @@ async function sendMessage(req, res, supabase, userId) {
       // dial again — surface the live call instead.
       const duplicate = await findDuplicateActiveCall(supabase, userId, callChannel, digitsOnly);
       if (duplicate) {
+        await releaseHeld();
         newMessages.push(await insertMessage(supabase, userId, sessionId, 'assistant', `I'm already calling ${label} on ${channelName}.`, duplicate.id, msgSource));
         return await respond({ channelUsed: callChannel, callId: duplicate.id, toNumber: digitsOnly, contactName: contact?.name || null });
       }
@@ -921,7 +931,7 @@ async function sendMessage(req, res, supabase, userId) {
         // Phase two is the only place a call is placed. A token works once per server
         // instance, so a double tap or a retried request cannot dial twice. A call that
         // is already ringing is caught by findDuplicateActiveCall above.
-        if (consumedPendingCalls.has(pending.nonce)) return await respond({ channelUsed: callChannel, replayed: true });
+        if (consumedPendingCalls.has(pending.nonce)) { await releaseHeld(); return await respond({ channelUsed: callChannel, replayed: true }); }
         consumedPendingCalls.add(pending.nonce);
         if (consumedPendingCalls.size > 500) consumedPendingCalls.delete(consumedPendingCalls.values().next().value);
       } else {
@@ -933,12 +943,14 @@ async function sendMessage(req, res, supabase, userId) {
           uid: userId, sessionId, text: text.trim(), source: msgSource, uiChannel, target: target || null, mood,
           intent: { action: intent.action, contactName: intent.contactName || null, phoneNumber: intent.phoneNumber || null, objective: intent.objective || null, channel: callChannel },
         });
+        await releaseHeld(); // phase two reserves again when it really dials
         newMessages.push(await insertMessage(supabase, userId, sessionId, 'assistant', replyText, null, msgSource));
         return await respond({ pendingCall: { token, channel: callChannel, contactName: contact?.name || null, toNumber: digitsOnly }, channelUsed: callChannel });
       }
       const callRow = await createSocialRow();
       if (callRow?.duplicateOfAttempt) {
         // A simultaneous "try again" already created this attempt: report it, never dial twice.
+        await releaseHeld();
         newMessages.push(await insertMessage(supabase, userId, sessionId, 'assistant', `I'm already calling ${label} on ${channelName}.`, callRow.id, msgSource));
         return await respond({ channelUsed: callChannel, callId: callRow.id, toNumber: digitsOnly, contactName: contact?.name || null });
       }

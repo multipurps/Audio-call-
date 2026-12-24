@@ -30,3 +30,14 @@ test('a leftover Fly address in WACALLS_RELAY_URL is ignored; the Render relay i
   assert.equal(relayUrlFrom(undefined), 'https://wacalls-relay.onrender.com');
   assert.equal(relayUrlFrom('https://relay.test/'), 'https://relay.test');
 });
+
+test('minutes held for a WhatsApp/Telegram attempt are released when no call is dialled', () => {
+  const s = read('api/assistant.js');
+  assert.match(s, /const releaseHeld = async/);
+  assert.ok((s.match(/await releaseHeld\(\)/g) || []).length >= 6);
+  assert.match(s, /phase two reserves again/);
+});
+
+test('the chat message box is not trapped under the fade above the nav', () => {
+  assert.match(read('styles.css'), /\.screen:not\(#screen-chat\)\{isolation:isolate;\}/);
+});
