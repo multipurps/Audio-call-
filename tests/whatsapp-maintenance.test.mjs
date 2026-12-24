@@ -55,7 +55,7 @@ test('every WhatsApp door in the app shows the maintenance message', () => {
   // and the code paths behind them refuse too
   for (const fn of ['startVideoOnWhatsApp(contact) {\n  contactPickMode = null;\n  if (WHATSAPP_MAINTENANCE)',
     "beginPreCall(target, channel, mode = 'audio') {\n  if (WHATSAPP_MAINTENANCE && channel === 'whatsapp')",
-    'startWhatsappLink() {\n  if (WHATSAPP_MAINTENANCE)']) assert.ok(app.includes(fn), fn);
+    'startWhatsappLink(attempt = 0) {\n  if (WHATSAPP_MAINTENANCE)']) assert.ok(app.includes(fn), fn);
   assert.match(app, /statusEl\.textContent = 'Under maintenance'/);
   // a saved WhatsApp line is never restored as the default
   assert.match(app, /saved === 'whatsapp' && !WHATSAPP_MAINTENANCE/);
