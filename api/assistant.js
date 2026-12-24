@@ -32,7 +32,7 @@ import { sendCallNote, callNoteReply } from '../lib/callNote.js';
 import { availableChannels } from '../lib/phoneLines.js';
 import { createCallRecord, markCallPlaced, markCallFailed, findDuplicateActiveCall } from '../lib/callSession.js';
 import { sameNumber } from '../lib/phoneNumbers.js';
-import { classifyPlacementError, isRetryCommand, ownerMessageFor, planRetry } from '../lib/callAttempts.js';
+import { classifyPlacementError, isRetryCommand, ownerMessageFor, planRetry, stripLanguagePrefix } from '../lib/callAttempts.js';
 import { transcribeAudioBuffer, resolveSttApiKey } from '../lib/sttClient.js';
 import { readVapid } from '../lib/vapid.js';
 import { guardRateLimit } from '../lib/rateLimit.js';
@@ -692,7 +692,10 @@ async function sendMessage(req, res, supabase, userId) {
   // intent model made of it. Without this a bare "Try again" could be read as a new
   // call whose objective is the words "try again", or as small talk.
   const looksLikeRetry = !target && !pending && isRetryCommand(text);
-  if (intent.action === 'retry' || looksLikeRetry) {
+  // The words "try again" are a command to the app. Even when the intent model files them under a new call (for
+  // instance while a call is waiting to be confirmed), they must never become what the call is about.
+  const objectiveIsRetryWords = intent.action !== 'retry' && Boolean(intent.objective) && isRetryCommand(intent.objective);
+  if (intent.action === 'retry' || looksLikeRetry || objectiveIsRetryWords) {
     const [{ data: sessionCalls }, { data: sessionPlans }] = await Promise.all([
       supabase.from('calls').select('id,contact_id,to_number,objective,instructions,platform,status,retry_of,attempt_number,created_at')
         .eq('user_id', userId).eq('session_id', sessionId).order('created_at', { ascending: false }).limit(10),
@@ -830,9 +833,11 @@ async function sendMessage(req, res, supabase, userId) {
     // ("try again") is a command to the app, never part of what the call is about; words
     // they add beyond it are appended.
     const addedObjective = intent.objective && !isRetryCommand(intent.objective) && intent.objective !== retryObjective ? intent.objective : null;
+    // Retry wording as the objective of a new call is replaced by the purpose of the call it repeats.
+    const lastCallObjective = objectiveIsRetryWords ? (stripLanguagePrefix(priorCalls?.[0]?.objective || '') || priorPlans?.[0]?.objective || '') : '';
     let objective = intent.action === 'retry'
       ? [retryObjective, addedObjective].filter(Boolean).join('\nAlso: ') || 'Say hello and share what the user wants to talk about.'
-      : sanitizeObjective(intent.objective || '') || 'Say hello and share what the user wants to talk about.';
+      : sanitizeObjective(objectiveIsRetryWords ? lastCallObjective : (intent.objective || '')) || 'Say hello and share what the user wants to talk about.';
     // "Try again" keeps the mood of the call being repeated unless a new one was picked.
     if (!mood && intent.action === 'retry' && retryPlan?.last?.id) mood = await moodOfCall(supabase, retryPlan.last.id);
     const { data: langProfile } = await supabase.from('profiles').select('language').eq('user_id', userId).maybeSingle();
@@ -879,7 +884,10 @@ async function sendMessage(req, res, supabase, userId) {
           .then(({ error }) => { if (error) console.error('social_calls insert failed:', error.message); });
         // Throws on failure — a call we cannot track must not be dialled.
         const isRetry = intent.action === 'retry' && retryPlan;
-        const keptInstructions = isRetry ? [retryPlan.instructions, isRetryCommand(text) ? null : text.trim()].filter(Boolean).join('\n') || null : text.trim();
+        const lastInstructions = priorCalls?.[0]?.instructions && !isRetryCommand(priorCalls[0].instructions) ? priorCalls[0].instructions : null;
+        const keptInstructions = isRetry
+          ? [retryPlan.instructions, isRetryCommand(text) ? null : text.trim()].filter(Boolean).join('\n') || null
+          : (isRetryCommand(text) ? lastInstructions : text.trim());
         return createCallRecord(supabase, userId, {
           platform: callChannel,
           toNumber: digitsOnly,

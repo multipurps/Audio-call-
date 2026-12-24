@@ -64,3 +64,10 @@ test('leftover holds are released when the user has no live call', async () => {
   assert.equal(await releaseStaleReservations(busy, 'u1'), 0);
   assert.equal(busy.updates.length, 0);
 });
+
+test('"Try again" can never become the purpose or the instructions of a call', () => {
+  const s = read('api/assistant.js');
+  assert.match(s, /const objectiveIsRetryWords = intent\.action !== 'retry' && Boolean\(intent\.objective\) && isRetryCommand\(intent\.objective\)/);
+  assert.match(s, /objectiveIsRetryWords \? lastCallObjective/);
+  assert.match(s, /isRetryCommand\(text\) \? lastInstructions : text\.trim\(\)/);
+});

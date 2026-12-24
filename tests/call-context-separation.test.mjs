@@ -16,7 +16,7 @@ test('owner asks what Emysa does; objective never claims Matthew asked', () => {
 test('the chat call planner prompt carries the boundary rules and sanitises the objective', () => {
   const src = readFileSync(new URL('../api/assistant.js', import.meta.url), 'utf8');
   assert.ok(src.includes('OBJECTIVE_BOUNDARY_RULES'));
-  assert.ok(src.includes('sanitizeObjective(intent.objective'));
+  assert.ok(src.includes('sanitizeObjective(objectiveIsRetryWords'));
   assert.match(OBJECTIVE_BOUNDARY_RULES, /PRIVATE conversation between the owner/);
 });
 
