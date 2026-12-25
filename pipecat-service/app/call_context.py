@@ -250,6 +250,13 @@ class CallContext:
     #: WhatsApp history). Never the raw chat, never unreviewed candidates.
     contact_memory: list[str] = field(default_factory=list)
     prior_summaries: list[str] = field(default_factory=list)
+    #: Compact memory of the owner's relationship with this person (sql/049): completed-call count,
+    #: last call, rolling summary, open threads, tone. None when there is none or the migration is
+    #: not applied yet.
+    relationship: dict[str, Any] | None = None
+    #: True when the owner has already had at least one COMPLETED conversation with this person.
+    #: A call that failed, rang out or never connected does not count. Drives the familiarity prompt.
+    is_continuation: bool = False
     #: The user's chosen language from Settings (ISO code). Drives STT and the
     #: reply language so a mis-heard word can never switch the call language.
     language: str = "en"
@@ -979,6 +986,115 @@ async def _fetch_prior_summaries(
     return out
 
 
+_RELATIONSHIP_MAX_SUMMARY = 700
+_RELATIONSHIP_MAX_THREADS = 4
+
+
+def _clean_relationship_text(text: object, limit: int) -> str:
+    """One remembered line, or "" when it is empty, a diagnostic, a retry command or a secret."""
+    value = " ".join(str(text or "").split())
+    if not value or is_diagnostic_text(value) or is_retry_command(value):
+        return ""
+    if _SECRET_PATTERNS.search(value) or _CONTACT_MEMORY_SECRETS.search(value):
+        return ""
+    return value if len(value) <= limit else value[: limit - 1].rstrip() + "…"
+
+
+async def _fetch_relationship_memory(
+    rest: _Rest, *, user_id: str, contact_id: str | None, to_number: str, session_id: str
+) -> dict[str, Any] | None:
+    """The owner's compact memory of this person, from the owner's own row only.
+
+    Matched by contact id when there is one, else by the normalised number. A missing table
+    (migration 049 not applied) or any read failure simply means "no memory": the call goes on
+    and the continuation signal falls back to the earlier completed calls.
+    """
+    if not user_id:
+        return None
+    keys = []
+    if contact_id:
+        keys.append(f"c:{contact_id}")
+    digits = _digits(to_number)
+    if len(digits) >= 7:
+        keys.append(f"n:{digits}")
+    if not keys:
+        return None
+    try:
+        rows = await rest.select(
+            "relationship_memory",
+            select="user_id, person_key, completed_calls, last_call_at, summary, open_threads, tone, language",
+            filters={"user_id": f"eq.{user_id}", "person_key": f"in.({','.join(keys)})"},
+            limit=5,
+        )
+    except Exception as exc:  # noqa: BLE001 - table may not exist yet; never block the call
+        _log("INFO", session_id, "relationship memory unavailable", error=type(exc).__name__)
+        return None
+    rows = [r for r in rows if str(r.get("user_id")) == user_id]
+    row = next((r for r in rows if r.get("person_key") == keys[0]), None) or (rows[0] if rows else None)
+    if not row:
+        return None
+    try:
+        completed = max(int(row.get("completed_calls") or 0), 0)
+    except (TypeError, ValueError):
+        completed = 0
+    threads = row.get("open_threads")
+    cleaned_threads = [
+        t for t in (_clean_relationship_text(x, 140) for x in (threads if isinstance(threads, list) else []))
+        if t
+    ][:_RELATIONSHIP_MAX_THREADS]
+    parts = [_clean_relationship_text(p, 300) for p in str(row.get("summary") or "").split(" | ")]
+    summary = " | ".join(p for p in parts if p)[:_RELATIONSHIP_MAX_SUMMARY]
+    tone = row.get("tone") if row.get("tone") in ("casual", "formal", "mixed") else None
+    language = str(row.get("language") or "").lower()
+    return {
+        "completed_calls": completed,
+        "last_call_at": row.get("last_call_at"),
+        "summary": summary,
+        "open_threads": cleaned_threads,
+        "tone": tone,
+        "language": language if language in LANGUAGE_NAMES else "",
+    }
+
+
+def determine_continuation(relationship: dict[str, Any] | None, prior_summaries: list[str]) -> bool:
+    """A continuation needs at least one earlier COMPLETED conversation with this person.
+
+    Source of truth is the relationship memory's completed-call count. When that is missing (the
+    migration is not applied, or it was never written) the earlier calls that produced a
+    transcript summary stand in: those are only ever calls that were answered and finished.
+    """
+    if relationship and int(relationship.get("completed_calls") or 0) >= 1:
+        return True
+    return bool(prior_summaries)
+
+
+def relationship_lines(context: "CallContext") -> list[str]:
+    """What to tell the model about a person it already knows. Empty for a first call."""
+    if not context.is_continuation:
+        return []
+    rel = context.relationship or {}
+    lines = [
+        "What you and this person talked about before (a short memory of your relationship, not a script; "
+        "use it only where it fits naturally and never recite it):"
+    ]
+    count = int(rel.get("completed_calls") or 0)
+    if count:
+        when = _age_label(rel.get("last_call_at"))
+        lines.append(
+            f"- You have spoken with them {count} time{'s' if count != 1 else ''}"
+            + (f"; the last real conversation was {when}." if when != "date unknown" else ".")
+        )
+    if rel.get("summary"):
+        lines.append(f"- In short: {rel['summary']}")
+    for thread in rel.get("open_threads") or []:
+        lines.append(f"- Still open between you: {thread}")
+    if rel.get("tone"):
+        lines.append(f"- You two usually talk in a {rel['tone']} way.")
+    if rel.get("language"):
+        lines.append(f"- They usually speak {LANGUAGE_NAMES[rel['language']]}.")
+    return lines
+
+
 async def _fetch_contact_name(
     rest: _Rest, *, contact_id: str | None, to_number: str, session_id: str
 ) -> str:
@@ -1083,6 +1199,7 @@ def build_extra_context(context: CallContext) -> str:
     from app.conversation_policy import CONTEXT_BOUNDARY_LINES  # local import: avoids a cycle
 
     lines.extend(CONTEXT_BOUNDARY_LINES)
+    lines.extend(relationship_lines(context))
     if context.prior_summaries:
         lines.append("What you and this person talked about before:")
         lines.extend(f"- {summary}" for summary in context.prior_summaries)
@@ -1226,7 +1343,7 @@ async def resolve_call_context(
                 rest, user_id=db_user_id, number=to_number, session_id=session_id
             )
 
-        contact_name, memories, contact_memory, summaries, profile, attempt, remaining_credits, standing_instructions = await asyncio.gather(
+        contact_name, memories, contact_memory, summaries, profile, attempt, remaining_credits, standing_instructions, relationship = await asyncio.gather(
             _fetch_contact_name(rest, contact_id=contact_id, to_number=to_number, session_id=session_id),
             _fetch_memories(rest, user_id=db_user_id, contact_id=memory_contact_id, session_id=session_id)
             if settings.enable_persistent_memory and db_user_id and memory_contact_id and not trainer
@@ -1245,6 +1362,11 @@ async def resolve_call_context(
             _fetch_standing_instructions(rest, user_id=db_user_id, contact_id=memory_contact_id, session_id=session_id)
             if settings.enable_persistent_memory and db_user_id and not trainer
             else _empty(),
+            _fetch_relationship_memory(
+                rest, user_id=db_user_id, contact_id=memory_contact_id, to_number=to_number, session_id=session_id
+            )
+            if db_user_id and not trainer
+            else _none(),
         )
         language = profile["language"]
 
@@ -1266,6 +1388,8 @@ async def resolve_call_context(
             standing_instructions=standing_instructions,
             contact_memory=contact_memory,
             prior_summaries=summaries,
+            relationship=relationship,
+            is_continuation=determine_continuation(relationship, summaries),
             language=language if isinstance(language, str) else "en",
             user_name=profile["name"],
             user_country=profile["country"],
@@ -1286,6 +1410,8 @@ async def resolve_call_context(
             standingInstructions=len(standing_instructions),
             contactMemory=len(contact_memory),
             priorSummaries=len(summaries),
+            continuation=context.is_continuation,
+            completedCalls=int((relationship or {}).get("completed_calls") or 0),
             attempt=attempt.attempt_number,
             earlierAttempts=len(attempt.previous),
         )

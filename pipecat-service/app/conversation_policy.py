@@ -152,6 +152,8 @@ H_REQUIRED = "REQUIRED INFORMATION"
 H_FORBIDDEN = "FORBIDDEN CLAIMS"
 H_OPENING = "OPENING STYLE"
 H_EXAMPLES = "SPOKEN EXAMPLES"
+#: Only present when the owner has already had a completed conversation with this person.
+H_FAMILIAR = "FAMILIARITY"
 
 SECTION_ORDER = (H_CHARACTER, H_RULES, H_OBJECTIVE, H_CALLER, H_REQUIRED, H_FORBIDDEN, H_OPENING, H_EXAMPLES)
 
@@ -586,6 +588,36 @@ A fact you do not have:
 """
 
 
+# ---- a person the owner already knows ---------------------------------------------------------
+# Used ONLY when the call is a continuation: the owner has already had at least one completed
+# conversation with this person. It changes the manner of the call, never its purpose.
+FAMILIARITY_TEXT = """\
+You already know this person. This call is a continuation of a relationship, not a first call.
+
+- The objective is what this call is about. Keep it the focus; the history behind it only \
+colours how you say it.
+- Speak the way you would to someone you know: relaxed, familiar, at ease. Match how they \
+talk to you.
+- Do not introduce yourself, do not explain who you are or what you do, and never say \
+"nice to meet you" or anything that treats them as a stranger.
+- Do not open with "how are you" or a hunt for a topic unless the objective says to. Say hello \
+and get to the reason you called.
+- Use what you remember only where it fits naturally. Never recite it, never list it, and never \
+say where it came from.
+- Do not say "last time we spoke" or refer to an earlier conversation unless it is natural and \
+true. Never invent one.
+- Do not mention an earlier attempt, a missed call or a call that did not ring unless they bring \
+it up, and then say only what you actually know.\
+"""
+
+
+def familiarity_section(call_context: object) -> str | None:
+    """The FAMILIARITY section for a continuation call, else None."""
+    if not getattr(call_context, "is_continuation", False):
+        return None
+    return _section(H_FAMILIAR, FAMILIARITY_TEXT)
+
+
 def _build_app_call_prompt(*, personality: str, policies: str, end_call_tool: str, call_context: object) -> str:
     name = _first_name(getattr(call_context, "user_name", ""))
     mood_free_rules = APP_CALL_RULES + f"\n\n{policies}"
@@ -702,6 +734,9 @@ def build_structured_live_prompt(
         if attempt is not None:
             caller_lines.extend(attempt.lines)
         caller_lines.extend(CONTEXT_BOUNDARY_LINES)
+        from app.call_context import relationship_lines  # local import: avoids a cycle at module load
+
+        caller_lines.extend(relationship_lines(call_context))
         if getattr(call_context, "prior_summaries", None):
             caller_lines.append("What you and this person talked about before (newest first):")
             caller_lines.extend(f"- {s}" for s in call_context.prior_summaries)
@@ -731,6 +766,7 @@ def build_structured_live_prompt(
         _section(H_REQUIRED, required),
         _section(H_FORBIDDEN, FORBIDDEN_CLAIMS),
         _section(H_OPENING, OPENING_STYLE_TEXT.format(end_call_tool=end_call_tool)),
+        *([familiar] if (familiar := familiarity_section(call_context)) else []),
         _section(H_EXAMPLES, SPOKEN_EXAMPLES),
     ]
     return "\n\n".join(parts)

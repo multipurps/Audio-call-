@@ -10,6 +10,7 @@ import { playgroundRoute } from '../lib/playground.js';
 import { minutesLeft, minutesGate, NO_MINUTES_CHAT_REPLY } from '../lib/billing.js';
 import { reserveCallCredits } from '../lib/creditReservation.js';
 import { prepareCall, saveCallPlan, confirmCallPlan, attachCallPlans } from '../lib/callPlans.js';
+import { loadFamiliarity, planLead } from '../lib/relationshipMemory.js';
 import { resolveVoiceChoice, stripSpeechMarkers } from '../lib/voiceChoice.js';
 import { resolveCallPlatform } from '../lib/callPlatform.js';
 import { signPendingCall, verifyPendingCall } from '../lib/pendingCall.js';
@@ -1038,7 +1039,7 @@ async function sendMessage(req, res, supabase, userId) {
       const message = await saveCallPlan(supabase, userId, {
         sessionId, toNumber, contactId: contact?.id || null,
         objective: userWords ? `${objective}\nUser's instructions: ${userWords}` : objective, script: planScript,
-        summary: `I'll call ${label}. ${objective}`, label, mood,
+        summary: `${planLead(await loadFamiliarity(supabase, userId, { contactId: contact?.id || null, toNumber }), label)} ${objective}`, label, mood,
       });
       newMessages.push(message);
       return await respond({ channelUsed: 'phone' });
