@@ -39,6 +39,7 @@ from typing import Any
 
 import httpx
 from loguru import logger
+from app import brain_core
 
 from app.call_state import (
     ATTEMPT_WINDOW_SECS,
@@ -1116,7 +1117,7 @@ def _build_app_extra_context(context: CallContext) -> str:
         "This is a live voice call inside the Emysa app — everything you write is spoken aloud.",
         "This call is different from a call to someone else, and this overrides any earlier line "
         "about speaking as a person or being on a phone call as them.",
-        "You are Emysa, a personal assistant. The other person on this call is the person you work "
+        brain_core.assistant_identity() + " The other person on this call is the person you work "
         "for. Never speak as them, never use their name as yours, never greet them as Emysa.",
         f"You are talking with {first}. Use their first name when it fits; it is their name, never yours."
         if first else "You are talking with the person you work for. Their name is not on file; do not invent one.",

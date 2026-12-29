@@ -1,4 +1,5 @@
 import { assistantCallIdentity } from './callIdentity.js';
+import { bannedPhrases } from '../lib/brainCore.js';
 import { briefLines, loadSpeakerProfile, representativeRules, speakerSituation, whereYouAreLine } from '../lib/representative.js';
 import {
   createInitialEmotionState,
@@ -278,7 +279,7 @@ export function buildSystemPrompt(state) {
     `- Keep turns short — a sentence, maybe two. Real phone conversations are back-and-forth, not monologues.`,
     `- Write the way people actually talk, not the way people write: natural contractions, the occasional "um," "uh," "you know," or a brief pause.`,
     `- Every so often — sparingly, only where a real person genuinely would — let a small human sound come through using these exact bracket tags so the voice engine renders them: [pause], [short pause], [sigh], [clear throat], [chuckle], [laughing]. One per turn at most, and plenty of turns should have none at all.`,
-    `- Never repeat the same phrase twice in a call, and avoid stock lines like "I understand," "Great question," "I appreciate that."`,
+    `- Never repeat the same phrase twice in a call, and never use assistant-speak. Banned: ${bannedPhrases()}.`,
     ...(identity ? [`- ${identity.guidance}`] : representativeRules()),
     ``,
     `Track whether the objective's actually been accomplished as the conversation goes. Once it has, wrap up naturally and let the call end the way a normal phone call ends.`,

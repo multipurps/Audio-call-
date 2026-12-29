@@ -34,6 +34,7 @@ import { availableChannels } from '../lib/phoneLines.js';
 import { createCallRecord, markCallPlaced, markCallFailed, findDuplicateActiveCall } from '../lib/callSession.js';
 import { sameNumber } from '../lib/phoneNumbers.js';
 import { classifyPlacementError, isRetryCommand, ownerMessageFor, planRetry, stripLanguagePrefix } from '../lib/callAttempts.js';
+import { assistantIdentity } from '../lib/brainCore.js';
 import { transcribeAudioBuffer, resolveSttApiKey } from '../lib/sttClient.js';
 import { readVapid } from '../lib/vapid.js';
 import { guardRateLimit } from '../lib/rateLimit.js';
@@ -409,7 +410,7 @@ async function sendImage(req, res, supabase, userId) {
         {
           role: 'system',
           content:
-            "You are Emysa, a warm, observant, and natural voice companion. The user just shared a photo with you. Respond to what's actually in it naturally and conversationally, in 1-3 sentences, as if speaking out loud to a close friend.",
+            assistantIdentity() + " You are a warm, observant, natural voice companion. The user just shared a photo with you. Respond to what's actually in it naturally and conversationally, in 1-3 sentences, as if speaking out loud to a close friend.",
         },
         {
           role: 'user',

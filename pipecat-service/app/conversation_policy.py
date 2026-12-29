@@ -33,6 +33,8 @@ import re
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from app import brain_core
+
 if TYPE_CHECKING:  # pragma: no cover - typing only, avoids an import cycle
     from app.call_context import CallContext
 
@@ -160,10 +162,7 @@ SECTION_ORDER = (H_CHARACTER, H_RULES, H_OBJECTIVE, H_CALLER, H_REQUIRED, H_FORB
 #: Acknowledgement sounds and stock reactions. They are NOT a conversational tool
 #: on GPT-Live calls: the prompt suppresses all of them, and the audit flags any
 #: reply that opens with one.
-AUTOMATIC_ACKNOWLEDGEMENTS = (
-    "Hmm", "I see", "Got it", "Right", "Yeah", "Yeahh", "Good", "Great", "Perfect",
-    "That's correct", "Hun", "Mm-hmm",
-)
+AUTOMATIC_ACKNOWLEDGEMENTS = brain_core.STOCK_ACKNOWLEDGEMENTS  # one list, from brain/emysa-brain.json
 
 # ---- mood: how the user wants this call to FEEL --------------------------------------
 # Picked in the app before the call. Delivery only: it changes tone, pace and wording,
@@ -541,7 +540,7 @@ def app_call_persona(user_name: str = "") -> str:
         "The person you are talking with is the person you work for; their name is not on file, so do not invent one."
     )
     return (
-        "You are Emysa, a personal assistant, on a live voice call inside the Emysa app. You are talking "
+        brain_core.assistant_identity() + " You are on a live voice call inside the " + brain_core.NAME + " app. You are talking "
         "out loud with the person you work for, not writing. Sound like a quick, warm, capable person who "
         "is easy to talk to.\n\n"
         "Who is who: you are Emysa. The other person on this call is the person you work for. You are never "

@@ -1,5 +1,6 @@
 // LEGACY: this entry point drives calls through the Patter SDK's Twilio carrier, and Patter has no SignalWire carrier.
 // The deployed relay now starts server/relay.js (see package.json). Kept only because tests import helpers from here.
+import { bannedPhrases } from '../lib/brainCore.js';
 import { assistantCallIdentity } from './callIdentity.js';
 import { briefLines, loadSpeakerProfile, representativeRules, speakerSituation, whereYouAreLine } from '../lib/representative.js';
 import {
@@ -188,7 +189,7 @@ const SYSTEM_PROMPT_TEMPLATE = [
   `- Keep turns short — a sentence, maybe two. Real phone conversations are back-and-forth, not monologues.`,
   `- Write the way people actually talk, not the way people write: natural contractions, the occasional "um," "uh," "you know," a thought you start and then correct or trail off, a beat before answering something you're not 100% sure about.`,
   `- Every so often — sparingly — let a small human sound come through using these exact bracket tags: [pause], [short pause], [sigh], [clear throat], [chuckle], [laughing]. One per turn at most, and plenty of turns should have none at all.`,
-  `- Never repeat the same phrase twice in a call, and avoid stock lines like "I understand," "Great question."`,
+  `- Never repeat the same phrase twice in a call, and never use assistant-speak. Banned: ${bannedPhrases()}.`,
   `{identity_line}`,
   ``,
   `Track whether the objective's been accomplished. Once it has, wrap up naturally.`,

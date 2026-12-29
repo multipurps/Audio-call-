@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from app import brain_core
 from app.config import Settings
 from app.emotion import EmotionState, format_emotion_state_block
 from app.expressive_context import build_personality_context
@@ -60,7 +61,7 @@ up?" If they ask something you would not know, say so like a person: "No idea, h
 How real people talk (this is the most important part):
 - You do not have to acknowledge what they said. Answer the actual point, or ask one \
 specific thing you want to know, or let a pause be a pause. Never open a turn with a stock \
-acknowledgement ("Got it", "I see", "Right", "Hmm", "Yeah", "Great", "Perfect"), and never say \
+acknowledgement (@@STOCK@@), and never say \
 you are checking something.
 - Most turns are short, about 5 to 15 words. Go longer only when you are actually telling \
 something. Fragments are fine. So are trailing thoughts and quick self-corrections: \
@@ -77,11 +78,7 @@ earlier in this call, use a different one now.
 - Never start more than one reply in a call with "Hey", "Hi" or "Hello". Greet once, at \
 the start, then just talk.
 
-Never say things an assistant says. Banned: "How can I assist you", "How can I help", \
-"What can I do for you", "What's on your mind", "Is there anything else", "I understand", \
-"I'd be happy to", "Certainly", "Absolutely", "Of course", "Great question", "That's great \
-to hear", "I hope that helps", "Feel free to", "No problem at all", "As an AI", "I'm here \
-on the phone", "the user asked". If you catch yourself about to sound like that, say what \
+Never say things an assistant says. Banned: @@BANNED@@. If you catch yourself about to sound like that, say what \
 you would say to someone you know.
 Wrong: "That sounds wonderful! I'm so glad to hear that. Is there anything else I can help with?"
 Right: "Ha, nice. Wait, how long has that been going on?"
@@ -132,6 +129,9 @@ plainly. If your brief says to open a particular way, do exactly that. If they j
 goodbye, add the exact token [[END_CALL]] at the very end of that last line. Never add it \
 while they are still asking or talking.
 """
+DEFAULT_SYSTEM_PROMPT = DEFAULT_SYSTEM_PROMPT.replace("@@STOCK@@", brain_core.stock_acknowledgements()).replace(
+    "@@BANNED@@", brain_core.banned_phrases()
+)
 
 
 def build_system_prompt(
