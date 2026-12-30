@@ -422,14 +422,6 @@ if ('serviceWorker' in navigator) { try { navigator.serviceWorker.register('/sw.
 </section>
 
 
-      <section class="dashRecent" aria-label="Recent">
-        <div class="dashSectionHead">
-          <span class="dashSectionTitle">Your people</span>
-          <button type="button" class="dashLink" id="dashPeopleAll">Contacts<svg class="ic"><use href="#ic-chevron"/></svg></button>
-        </div>
-        <div class="dashPeopleRow" id="dashPeopleRow"></div>
-      </section>
-
       <section class="dashBalanceWrap" aria-label="Credits">
         <div class="dashCard dashBalance">
           <span class="dashBalanceIcon"><svg class="ic"><use href="#ic-clock"/></svg></span>
@@ -442,6 +434,14 @@ if ('serviceWorker' in navigator) { try { navigator.serviceWorker.register('/sw.
         </div>
         <button type="button" class="premiumCard dashUpgrade hidden" id="dashUpgrade"><span class="premiumCardText"><strong id="dashUpgradeTitle">Upgrade to Premium</strong><span id="dashUpgradeSub">Your credits never expire</span></span><svg class="ic"><use href="#ic-chevron"/></svg></button>
             </section>
+
+      <section class="dashRecent" aria-label="Recent">
+        <div class="dashSectionHead">
+          <span class="dashSectionTitle">Your people</span>
+          <button type="button" class="dashLink" id="dashPeopleAll">Contacts<svg class="ic"><use href="#ic-chevron"/></svg></button>
+        </div>
+        <div class="dashPeopleRow" id="dashPeopleRow"></div>
+      </section>
 
       <section class="callCards" aria-label="Start a call">
         <div class="callCard" id="videoCallCard">
