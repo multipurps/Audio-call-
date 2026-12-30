@@ -670,7 +670,13 @@ document.addEventListener('visibilitychange', () => {
 });
 
 let homeChatInitializedFor = null;
+// Wake Emysa's brain as soon as the app opens, so the first message does not wait for a sleeping host.
+function warmBrain() {
+  try { authedFetch('/api/assistant?action=wake').catch(() => {}); } catch { /* best effort */ }
+}
+
 async function initHomeChat() {
+  warmBrain();
   if (!currentUser) return;
   // Supabase re-fires sign-in on every token refresh and whenever the app comes
   // back to the foreground. Resetting here threw away the open chat and showed
@@ -1078,18 +1084,31 @@ async function sendChatMessage(text, onReply, source = 'text', channel = null) {
     scrollHomeChatToBottom();
   }
 
-  const resp = await authedFetch(target?.channel === 'phone' ? '/api/assistant?action=prepareCall' : '/api/assistant?action=send', {
+  const sendOnce = () => authedFetch(target?.channel === 'phone' ? '/api/assistant?action=prepareCall' : '/api/assistant?action=send', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     // The mood is only ever sent with what the user typed, never with a spoken in-call message.
     body: JSON.stringify({ text, sessionId: currentChatSessionId, source, channel: target?.channel || channel || currentCallChannel(), target, ...(isCall ? {} : moodPayload(moodState)) }),
   });
+  let resp;
+  let data;
+  for (let attempt = 0; ; attempt += 1) {
+    resp = await sendOnce();
   // A crashed or timed-out function returns plain text/HTML, and Safari's
   // resp.json() then throws "The string did not match the expected pattern".
   // Say what actually happened instead.
-  const data = await resp.json().catch(() => ({
+    data = await resp.json().catch(() => ({
     error: resp.status >= 500 ? `The server had a problem (error ${resp.status}). Please try again.` : 'Unexpected response from the server.',
-  }));
+    }));
+    // The brain's host sleeps when idle. The server says so plainly; wait and send again
+    // instead of showing an error for something that fixes itself in under a minute.
+    if (resp.status === 503 && data.code === 'BRAIN_WAKING' && attempt < 4 && revision === chatRevision) {
+      await new Promise((r) => setTimeout(r, 12000));
+      if (revision !== chatRevision) return;
+      continue;
+    }
+    break;
+  }
   if (data.ref && typeof data.error === 'string') data.error = `${data.error} (Ref ${resp.status}-${data.ref})`;
   if (revision !== chatRevision) return;
   if (!resp.ok) {

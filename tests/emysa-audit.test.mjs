@@ -19,16 +19,6 @@ import {
 } from '../lib/llmClient.js';
 
 import {
-  createInitialEmotionState,
-  decayEmotionalState,
-  appraiseTurn,
-  deriveDiscreteEmotions,
-  extractAndStripControlTags,
-  shouldEndCall,
-  formatEmotionStateBlock,
-} from '../lib/emotionEngine.js';
-
-import {
   containsSensitiveSecret,
   sanitizeMemoryContent,
   detectUserMemoryOperations,
@@ -120,62 +110,8 @@ test('LLM client defaults to GPT Luna (gpt-6-luna); Groq endpoints are gone', as
   assert.ok(redacted.includes('[REDACTED]'));
 });
 
-test('OpenFeelz emotion engine updates PAD state, decays exponentially, and ruminates on intense stimuli', () => {
-  const t0 = Date.parse('2026-09-29T10:00:00Z');
-  const initial = createInitialEmotionState(undefined, t0);
-  assert.ok(initial.dimensions.pleasure > 0);
-  assert.equal(initial.rumination.length, 0);
-
-  // Distressed user turn triggers empathetic appraisal and rumination
-  const stressed = appraiseTurn(
-    initial,
-    'I am so stressed, scared, and overwhelmed right now after a terrible hospital visit.',
-    {},
-    t0,
-  );
-  assert.equal(stressed.primaryEmotion, 'empathetic');
-  assert.ok(stressed.dimensions.connection > initial.dimensions.connection);
-  assert.ok(stressed.rumination.length >= 1);
-
-  // Advance rumination across 4 neutral turns until it clears
-  let stepped = stressed;
-  for (let i = 0; i < 4; i++) {
-    stepped = appraiseTurn(stepped, 'Okay.', {}, t0 + (i + 1) * 1000);
-  }
-  assert.equal(stepped.rumination.length, 0);
-
-  // Exponential decay over 12 hours moves PAD dimensions back toward baseline
-  const decayed = decayEmotionalState(stressed, Date.parse('2026-09-29T22:00:00Z'));
-  assert.ok(
-    Math.abs(decayed.dimensions.pleasure - initial.dimensions.pleasure) <
-      Math.abs(stressed.dimensions.pleasure - initial.dimensions.pleasure),
-  );
-
-  const discrete = deriveDiscreteEmotions(decayed.dimensions);
-  assert.ok(discrete.primary);
-  const block = formatEmotionStateBlock(decayed);
-  assert.match(block, /<emotion_state>/);
-});
-
-test('Emotion control tags are stripped before TTS and false-positive hangups are blocked', () => {
-  const tagged = extractAndStripControlTags('Alright, I have confirmed that for you. Take care, bye! [[MOOD:warm:0.8]] [[END_CALL]]');
-  assert.equal(tagged.hasEndCallTag, true);
-  assert.equal(tagged.moodTag.emotion, 'warm');
-  assert.equal(tagged.cleanText, 'Alright, I have confirmed that for you. Take care, bye!');
-
-  // False-positive guard: caller asked a question -> must NOT end call even if tag or bye appears
-  const blockedQuestion = shouldEndCall('Okay, bye! [[END_CALL]]', 'Wait, what time did they say they open tomorrow?');
-  assert.equal(blockedQuestion.endCall, false);
-
-  // False-positive guard: caller said "don't hang up"
-  const blockedHold = shouldEndCall('Got it, goodbye [[END_CALL]]', "Hold on, don't hang up yet, let me check my calendar");
-  assert.equal(blockedHold.endCall, false);
-
-  // Genuine goodbye after completed exchange -> allowed
-  const genuine = shouldEndCall('You are all set for 7pm. Have a wonderful evening, goodbye! [[END_CALL]]', 'Thanks so much, bye!');
-  assert.equal(genuine.endCall, true);
-  assert.ok(!genuine.cleanText.includes('[[END_CALL]]'));
-});
+// The mood engine (PAD, decay, rumination, control tags, hang-up false positives) lives in the one brain and is
+// tested in pipecat-service/tests/test_emotion_and_luna.py.
 
 test('Letta-inspired 4-tier memory manager scrubs secrets, resolves contradictions, and retrieves relevant memories', async () => {
   assert.equal(containsSensitiveSecret('My OpenAI key is sk-proj-1234567890abcdefghijklmnop'), true);
@@ -231,12 +167,13 @@ test('Letta-inspired 4-tier memory manager scrubs secrets, resolves contradictio
   assert.match(block, /<persistent_memory>/);
   assert.match(block, /Seattle/);
 
-  // Persistent emotional state save & load
-  const savedState = await loadEmotionalState({ supabase: db, userId: 'user-1' });
-  const updatedState = appraiseTurn(savedState, 'Thank you so much, I really appreciate your help!');
-  await saveEmotionalState({ supabase: db, userId: 'user-1', state: updatedState });
+  // Persistent emotional state: the web app only stores the blob the brain (Python) hands back.
+  assert.equal(await loadEmotionalState({ supabase: db, userId: 'user-1' }), null, 'no state until the brain has written one');
+  const brainState = { primaryEmotion: 'warm', secondaryEmotion: 'calm', intensity: 0.6, userAffect: 'positive', dimensions: { pleasure: 0.5 } };
+  await saveEmotionalState({ supabase: db, userId: 'user-1', state: brainState });
   const reloadedState = await loadEmotionalState({ supabase: db, userId: 'user-1' });
-  assert.ok(reloadedState.dimensions.pleasure >= savedState.dimensions.pleasure);
+  assert.equal(reloadedState.primaryEmotion, 'warm');
+  assert.equal(reloadedState.dimensions.pleasure, 0.5);
 });
 
 test('Memories API supports tiered GET, POST with secret protection, PATCH edit, and DELETE clearAll', async () => {

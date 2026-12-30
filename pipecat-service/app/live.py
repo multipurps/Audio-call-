@@ -312,7 +312,7 @@ def build_live_context() -> Any:
 # --------------------------------------------------------------------------
 
 
-def lock_live_instructions(llm: Any, instructions: str, session_id: str = "-") -> Any:
+def lock_live_instructions(llm: Any, instructions: str, session_id: str = "-", *, policy_text: str | None = None) -> Any:
     """Make the session's instructions impossible to replace silently.
 
     ``instructions`` is validated (required sections present, no legacy
@@ -321,7 +321,8 @@ def lock_live_instructions(llm: Any, instructions: str, session_id: str = "-") -
     contain the locked text; if it does not, the locked text is put back. Each
     intervention is logged with a fingerprint, never the content.
     """
-    problems = validate_live_instructions(instructions)
+    # With the central brain the policy lives in Luna's instructions; the voice model's own are only delivery rules.
+    problems = validate_live_instructions(policy_text if policy_text is not None else instructions)
     if problems:
         live_log(session_id, "instructions failed validation", level="ERROR", problems="; ".join(problems))
         raise RuntimeError("GPT-Live instructions are missing required policy: " + "; ".join(problems))
@@ -398,15 +399,44 @@ def build_live_service(
     if not key:
         raise RuntimeError("OPENAI_API_KEY (or LUNA_API_KEY) is required for GPT-Live calls")
 
-    backend_kwargs: dict[str, Any] = {
-        "model": settings.resolved_live_backend_model(),
-        "system_instruction": BACKEND_INSTRUCTIONS_APP if app_call else BACKEND_INSTRUCTIONS,
-        "max_completion_tokens": 200,
-    }
-    effort = (settings.llm_reasoning_effort or "").strip().lower()
-    if effort in {"none", "low", "medium", "high", "xhigh", "max"}:
-        # Same knob the classic path uses: "none" keeps the backend quick.
-        backend_kwargs["reasoning"] = OpenAIResponsesReasoningConfig(effort=effort)
+    sid = session_id or (state.session_id if state is not None else "-")
+    mind = None
+    brain_llm = None
+    if getattr(settings, "live_brain", "luna") != "self":
+        from app.own_brain import LlmBrain
+
+        brain_llm = LlmBrain.from_settings(settings)
+        if brain_llm is None:
+            live_log(sid, "central brain unavailable (no model key); GPT-Live keeps its own reasoning", level="WARNING")
+
+    if brain_llm is not None:
+        # The central brain: GPT-Live only voices. Luna decides every reply (app/live_brain.py).
+        from app.brain import CallMind
+        from app.live_brain import VOICE_ONLY_INSTRUCTIONS, make_backend_worker
+
+        mind = CallMind(brain_llm, system_instruction)
+        worker = make_backend_worker(
+            mind,
+            opening_text=opening_cue(getattr(settings, "greeting", None), app_call=app_call),
+            on_end_call=on_end_call,
+            state=state,
+        )
+        delegation: Any = OpenAILiveLLMService.ClientDelegation(backend=worker, timeout_secs=25.0)
+        live_instruction = VOICE_ONLY_INSTRUCTIONS
+    else:
+        backend_kwargs: dict[str, Any] = {
+            "model": settings.resolved_live_backend_model(),
+            "system_instruction": BACKEND_INSTRUCTIONS_APP if app_call else BACKEND_INSTRUCTIONS,
+            "max_completion_tokens": 200,
+        }
+        effort = (settings.llm_reasoning_effort or "").strip().lower()
+        if effort in {"none", "low", "medium", "high", "xhigh", "max"}:
+            # Same knob the classic path uses: "none" keeps the backend quick.
+            backend_kwargs["reasoning"] = OpenAIResponsesReasoningConfig(effort=effort)
+        delegation = OpenAILiveLLMService.ResponsesDelegation(
+            settings=OpenAIResponsesLLMService.Settings(**backend_kwargs),
+        )
+        live_instruction = system_instruction
 
     llm = OpenAILiveLLMService(
         api_key=key,
@@ -414,31 +444,30 @@ def build_live_service(
         settings=OpenAILiveLLMService.Settings(
             model=settings.live_model,
             voice=settings.live_voice,
-            system_instruction=system_instruction,
+            system_instruction=live_instruction,
         ),
-        delegation=OpenAILiveLLMService.ResponsesDelegation(
-            settings=OpenAIResponsesLLMService.Settings(**backend_kwargs),
-        ),
+        delegation=delegation,
     )
+    llm._emysa_mind = mind  # the central brain for this call (None only on the emergency rollback)
 
-    sid = session_id or (state.session_id if state is not None else "-")
-    lock_live_instructions(llm, system_instruction, sid)
+    lock_live_instructions(llm, live_instruction, sid, policy_text=system_instruction if mind is not None else None)
 
-    async def _end_call(params: Any) -> None:
-        if state is not None:
-            state.end_requested = True
-            state.end_call_requests += 1
-        live_log(sid, "delegation=end_call backend=luna (hang-up only; Luna is not the conversational LLM)")
-        await params.result_callback(
-            {"ok": True, "note": "The call is ending. If you have not already, say a brief goodbye."}
-        )
-        if callable(on_end_call):
-            on_end_call()
+    if mind is None:  # emergency rollback only: GPT-Live hangs up through its own tool
+        async def _end_call(params: Any) -> None:
+            if state is not None:
+                state.end_requested = True
+                state.end_call_requests += 1
+            live_log(sid, "delegation=end_call backend=luna (hang-up only; Luna is not the conversational LLM)")
+            await params.result_callback(
+                {"ok": True, "note": "The call is ending. If you have not already, say a brief goodbye."}
+            )
+            if callable(on_end_call):
+                on_end_call()
 
-    # Registered as a plain (non-async) tool: the Live service never cancels on
-    # interruption anyway, and "async" tools make Pipecat append a paragraph to the
-    # instructions about results arriving later, which is noise for a hang-up action.
-    llm.register_function(END_CALL_TOOL, _end_call, cancel_on_interruption=True)
+        # Registered as a plain (non-async) tool: the Live service never cancels on
+        # interruption anyway, and "async" tools make Pipecat append a paragraph to the
+        # instructions about results arriving later, which is noise for a hang-up action.
+        llm.register_function(END_CALL_TOOL, _end_call, cancel_on_interruption=True)
 
     if state is not None:
 
@@ -663,6 +692,10 @@ async def send_private_note(llm: Any, text: str) -> bool:
     clean = " ".join((text or "").split())
     if not clean:
         return False
+    mind = getattr(llm, "_emysa_mind", None)
+    if mind is not None:  # the central brain reads every note; the voice model never does
+        mind.add_cue(clean)
+        return True
     for chunk in _chunk_text(clean, MAX_CONTEXT_APPEND_TOKENS):
         await llm.send_client_event(events.SessionThinkingAppendEvent(delegation_id=None, content=chunk))
     return True

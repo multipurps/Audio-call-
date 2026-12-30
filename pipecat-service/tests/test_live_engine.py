@@ -147,6 +147,11 @@ async def fake():
     await f.stop()
 
 
+#: The emergency rollback (GPT-Live reasons for itself). These tests cover that legacy path; the default
+#: (central brain) is covered in tests/test_central_brain.py.
+ENV_ROLLBACK = {"ASSISTANT_LIVE_BRAIN": "self"}
+
+
 def make_live_conversation(fake: FakeLive, monkeypatch, *, env_extra=None, voice_clone=False, on_ended=None):
     import app.conversation as conv_mod
 
@@ -227,7 +232,7 @@ def test_live_prompt_is_for_a_speech_model():
 # ---------------------------------------------------------------- full call through the real service
 
 async def test_live_call_end_to_end(fake, monkeypatch):
-    conv, out, ctl, transcript, ctx = make_live_conversation(fake, monkeypatch)
+    conv, out, ctl, transcript, ctx = make_live_conversation(fake, monkeypatch, env_extra=ENV_ROLLBACK)
     await conv.start()
     try:
         assert conv.engine == "live"
@@ -277,7 +282,7 @@ async def test_live_call_end_to_end(fake, monkeypatch):
 
 
 async def test_backend_end_call_hangs_up_after_the_goodbye(fake, monkeypatch):
-    conv, out, ctl, transcript, ctx = make_live_conversation(fake, monkeypatch)
+    conv, out, ctl, transcript, ctx = make_live_conversation(fake, monkeypatch, env_extra=ENV_ROLLBACK)
     await conv.start()
     try:
         await conv.note_call_active("relay-signal")
@@ -298,7 +303,7 @@ async def test_backend_end_call_hangs_up_after_the_goodbye(fake, monkeypatch):
 
 
 async def test_operator_note_is_silent_context(fake, monkeypatch):
-    conv, *_ = make_live_conversation(fake, monkeypatch)
+    conv, *_ = make_live_conversation(fake, monkeypatch, env_extra=ENV_ROLLBACK)
     await conv.start()
     try:
         await conv.note_call_active("relay-signal")
@@ -508,5 +513,51 @@ async def test_the_kill_switches_leave_the_credit_and_global_cap(fake, monkeypat
         conv._wrapup.on_turn("ai", "Goodbye!")
         await asyncio.sleep(0.8)
         assert not any('"hangup"' in c for c in ctl)
+    finally:
+        await conv.stop("test")
+
+
+# ---- the central brain (default): GPT-Live only voices what Luna writes ---------------------------
+
+@pytest.mark.asyncio
+async def test_default_gpt_live_call_hands_every_reply_to_luna_and_voices_it(fake, monkeypatch):
+    import app.own_brain as ob
+
+    asked: list[tuple[str, str]] = []
+
+    class Luna:
+        model = "gpt-6-luna"
+
+        async def stream_sentences(self, system, history):
+            asked.append((system, history[-1]["content"]))
+            yield "Thursday works for me."
+
+    monkeypatch.setattr(ob.LlmBrain, "from_settings", classmethod(lambda cls, s: Luna()))
+    conv, out, ctl, transcript, ctx = make_live_conversation(fake, monkeypatch)
+    await conv.start()
+    try:
+        await conv.note_call_active("relay-signal")
+        await asyncio.wait_for(fake.started.wait(), 5)
+        start = fake.of("session.start")[0]["session"]
+        assert start["delegation"]["type"] == "client", "the voice model hands thinking to our own backend"
+        assert "Private brief: ask Sam" not in start["instructions"], "the voice model is not given the persona or the brief"
+        assert "do not decide" in start["instructions"]
+
+        await asyncio.wait_for(fake.opening_seen.wait(), 5)
+        for _ in range(30):
+            await conv.push_audio(caller_pcm())
+            await asyncio.sleep(0.02)
+        await asyncio.sleep(1.0)  # the fake transcribes the caller: "Hi, how are you doing"
+        await fake.send({"type": "session.delegation.created", "delegation": {"id": "d9", "target": "client"}})
+        for _ in range(100):
+            if fake.of("session.commentary.append") and any("Thursday" in json.dumps(m) for m in fake.of("session.commentary.append")):
+                break
+            await asyncio.sleep(0.1)
+        said = [m for m in fake.of("session.commentary.append") if "Thursday" in json.dumps(m)]
+        assert said, f"Luna's reply never reached the voice model: {fake.of('session.commentary.append')}"
+        assert said[0]["delegation_id"] == "d9"
+        system, last_user = asked[-1]
+        assert "Private brief: ask Sam" in system, "Luna holds the call's brief and policy"
+        assert "how are you doing" in last_user
     finally:
         await conv.stop("test")

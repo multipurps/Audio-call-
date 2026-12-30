@@ -1,13 +1,7 @@
 import { assistantCallIdentity } from './callIdentity.js';
 import { bannedPhrases } from '../lib/brainCore.js';
 import { briefLines, loadSpeakerProfile, representativeRules, speakerSituation, whereYouAreLine } from '../lib/representative.js';
-import {
-  createInitialEmotionState,
-  appraiseTurn,
-  formatEmotionStateBlock,
-  shouldEndCall,
-} from '../lib/emotionEngine.js';
-import { createChatCompletion } from '../lib/llmClient.js';
+import { askBrainCall } from '../lib/brainClient.js';
 import { fetchGlobalAi, globalAiSection } from '../lib/globalAi.js';
 import { moodPromptLines } from '../lib/callMood.js';
 import {
@@ -60,7 +54,7 @@ if (process.env.NODE_ENV !== 'test') {
       userName: '',
       voiceId: null,
       twilioCallSid: null,
-      emotionState: createInitialEmotionState(),
+      emotionState: null, // the brain (Luna) owns the mood; the relay only carries the blob back and forth
       memoryBlock: '',
       memories: [],
       history: [], // [{speaker:'ai'|'contact', content}]
@@ -180,7 +174,6 @@ async function handleTurn(ws, state) {
   if (!transcript || !transcript.trim()) return;
 
   const cleanCallerText = transcript.trim();
-  state.emotionState = appraiseTurn(state.emotionState, cleanCallerText, { isVoiceCall: true });
   state.history.push({ speaker: 'contact', content: cleanCallerText });
   await pushTranscript(state);
 
@@ -239,17 +232,11 @@ async function think(state, latestCallerText = '') {
     content: h.content,
   }));
 
-  const llmResult = await createChatCompletion({
-    messages: [{ role: 'system', content: buildSystemPrompt(state) }, ...messages],
-    temperature: 0.75,
-    max_tokens: 170,
-  });
-
-  if (!llmResult.ok) return { text: 'Sorry, could you say that one more time?', shouldEnd: false };
-  const rawText = llmResult.data?.choices?.[0]?.message?.content?.trim() || 'Sorry, could you say that one more time?';
-  const { endCall, cleanText } = shouldEndCall(rawText, latestCallerText);
-
-  return { text: cleanText || 'Take care, bye!', shouldEnd: endCall };
+  // The one brain decides: the words, the mood, whether to hang up. The relay only carries the audio.
+  const brain = await askBrainCall({ instructions: buildSystemPrompt(state), history: messages, emotionState: state.emotionState });
+  if (!brain.ok) return { text: 'Sorry, could you say that one more time?', shouldEnd: false };
+  state.emotionState = brain.emotionState;
+  return { text: brain.reply || 'Take care, bye!', shouldEnd: brain.endCall };
 }
 
 export function buildSystemPrompt(state) {
@@ -257,7 +244,6 @@ export function buildSystemPrompt(state) {
   // speaker; every other call is the person who set it up, speaking as themselves.
   const identity = assistantCallIdentity(state.callKind);
   const situation = identity?.situation || speakerSituation({ userName: state.userName, direction: state.direction });
-  const emotionXml = formatEmotionStateBlock(state.emotionState);
   return [
     situation,
     ``,
@@ -272,7 +258,6 @@ export function buildSystemPrompt(state) {
       : state.memories?.length
         ? `Things worth remembering from past conversations: ${state.memories.join('; ')}`
         : '',
-    emotionXml,
     globalAiSection(state.globalAiBlock),
     ``,
     `Sound like an actual human on the phone, not a script:`,
@@ -291,7 +276,7 @@ export function buildSystemPrompt(state) {
 
 async function speak(ws, state, text) {
   if (!FISH_API_KEY || !text) return;
-  const { cleanText } = shouldEndCall(text, '');
+  const cleanText = String(text || '').trim();
   if (!cleanText) return;
   const resp = await fetch('https://api.fish.audio/v1/tts', {
     method: 'POST',

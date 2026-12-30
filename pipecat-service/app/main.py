@@ -204,7 +204,103 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def call_hangup(session_id: str, request: Request) -> JSONResponse:
         return await _handle_hangup(session_id, request, state)
 
+    @app.post("/brain/turn")
+    async def brain_turn(request: Request) -> JSONResponse:
+        return await _handle_brain_turn(request, state)
+
     return app
+
+
+_brain_singleton: dict[str, Any] = {}
+
+
+def get_brain(settings: Any) -> Any:
+    """The one Luna brain for this process (None when no model key is configured)."""
+    from app.brain import Brain
+    from app.own_brain import LlmBrain
+
+    if "brain" not in _brain_singleton:
+        llm = LlmBrain.from_settings(settings)
+        _brain_singleton["brain"] = Brain(llm) if llm is not None else None
+    return _brain_singleton["brain"]
+
+
+async def _handle_brain_turn(request: Request, state: ServiceState) -> JSONResponse:
+    """Server-to-server: the web app sends a chat turn (input plus the context it loaded), Luna decides.
+
+    Bearer-authenticated with the bridge secret, like the note and hangup endpoints. The web app keeps
+    loading memory and saving the conversation; every decision and the mood engine live here.
+    """
+    import hmac
+
+    from app.brain import ChatTurn
+
+    secret = state.settings.bridge_secret or ""
+    supplied = (request.headers.get("authorization") or "").removeprefix("Bearer ").strip()
+    if not secret or not hmac.compare_digest(secret.encode(), supplied.encode()):
+        return JSONResponse({"error": "unauthorized"}, status_code=401)
+    try:
+        body = await request.json()
+    except Exception:  # noqa: BLE001
+        return JSONResponse({"error": "invalid json"}, status_code=400)
+    if body.get("mode") == "call":
+        brain = get_brain(state.settings)
+        if brain is None:
+            return JSONResponse({"error": "no model key configured"}, status_code=503)
+        from app.brain import decide_call_reply
+
+        call_history = [
+            {"role": "assistant" if m.get("role") == "assistant" else "user", "content": str(m.get("content") or "")}
+            for m in (body.get("history") or []) if isinstance(m, dict) and str(m.get("content") or "").strip()
+        ]
+        if not call_history:
+            return JSONResponse({"error": "history required"}, status_code=400)
+        try:
+            out = await decide_call_reply(
+                brain.llm, str(body.get("instructions") or ""), call_history,
+                body.get("emotionState") if isinstance(body.get("emotionState"), dict) else None,
+            )
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("brain call turn failed: %s: %s", type(exc).__name__, str(exc)[:300])
+            return JSONResponse({"error": "brain failed", "detail": str(exc)[:300]}, status_code=502)
+        return JSONResponse(out)
+    if body.get("mode") == "photo":
+        brain = get_brain(state.settings)
+        if brain is None:
+            return JSONResponse({"error": "no model key configured"}, status_code=503)
+        try:
+            reply = await brain.decide_photo(str(body.get("imageUrl") or ""), str(body.get("caption") or ""))
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("brain photo failed: %s: %s", type(exc).__name__, str(exc)[:300])
+            return JSONResponse({"error": "brain failed", "detail": str(exc)[:300]}, status_code=502)
+        return JSONResponse({"reply": reply})
+    history = [
+        {"role": "assistant" if m.get("role") == "assistant" else "user", "content": str(m.get("content") or "")}
+        for m in (body.get("history") or []) if isinstance(m, dict) and str(m.get("content") or "").strip()
+    ]
+    if not history:
+        return JSONResponse({"error": "history required"}, status_code=400)
+    brain = get_brain(state.settings)
+    if brain is None:
+        return JSONResponse({"error": "no model key configured"}, status_code=503)
+    mode = body.get("mode") if body.get("mode") in ("chat", "chat_voice") else "chat"
+    turn = ChatTurn(
+        history=history, mode=mode,
+        language=str(body.get("language") or "English"),
+        contacts_list=str(body.get("contactsList") or ""),
+        memory_block=str(body.get("memoryBlock") or ""),
+        global_block=str(body.get("globalBlock") or ""),
+        emotion_state=body.get("emotionState") if isinstance(body.get("emotionState"), dict) else None,
+    )
+    try:
+        decision = await brain.decide_chat(turn)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("brain turn failed: %s: %s", type(exc).__name__, str(exc)[:300])
+        return JSONResponse({"error": "brain failed", "detail": str(exc)[:300]}, status_code=502)
+    return JSONResponse({
+        "intent": decision.intent, "emotionState": decision.emotion_state,
+        "model": decision.model, "ms": decision.ms,
+    })
 
 
 async def _handle_hangup(session_id: str, request: Request, state: ServiceState) -> JSONResponse:

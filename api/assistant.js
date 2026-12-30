@@ -15,7 +15,6 @@ import { resolveVoiceChoice, stripSpeechMarkers } from '../lib/voiceChoice.js';
 import { resolveCallPlatform } from '../lib/callPlatform.js';
 import { signPendingCall, verifyPendingCall } from '../lib/pendingCall.js';
 import { liveVoiceSpeak } from '../lib/liveVoicePreview.js';
-import { formatEmotionStateBlock, extractAndStripControlTags, shouldEndCall } from '../lib/emotionEngine.js';
 import { createChatCompletion, hasConfiguredLlm } from '../lib/llmClient.js';
 import { prepareTurnContext, consolidateAndStoreMemories, detectUserMemoryOperations, inferMemoryType } from '../lib/memoryManager.js';
 import { getServiceClient, getAuthedUserId } from '../lib/supabaseAdmin.js';
@@ -24,7 +23,7 @@ import { mpRelayRequest } from '../lib/mpRelayClient.js';
 import { resolvePersonSession } from '../lib/personSession.js';
 import { endCallRow, isEndCallRequest, LIVE_CALL_STATUSES } from '../lib/callHangup.js';
 import { OBJECTIVE_BOUNDARY_RULES, sanitizeObjective } from '../lib/callContextGuard.js';
-import { buildSystemPrompt } from '../lib/appBrain.js';
+import { askBrain, askBrainPhoto, wakeBrain, brainConfigured, BRAIN_WAKING_MESSAGE } from '../lib/brainClient.js';
 import { xmaxTokenRoute } from '../lib/xmaxToken.js';
 import { anamSessionRoute } from '../lib/anamSession.js';
 import { anamAvatarsRoute, anamAvatarSelectRoute, anamAvatarCreateRoute, anamAvatarDeleteRoute } from '../lib/anamAvatars.js';
@@ -34,7 +33,6 @@ import { availableChannels } from '../lib/phoneLines.js';
 import { createCallRecord, markCallPlaced, markCallFailed, findDuplicateActiveCall } from '../lib/callSession.js';
 import { sameNumber } from '../lib/phoneNumbers.js';
 import { classifyPlacementError, isRetryCommand, ownerMessageFor, planRetry, stripLanguagePrefix } from '../lib/callAttempts.js';
-import { assistantIdentity } from '../lib/brainCore.js';
 import { transcribeAudioBuffer, resolveSttApiKey } from '../lib/sttClient.js';
 import { readVapid } from '../lib/vapid.js';
 import { guardRateLimit } from '../lib/rateLimit.js';
@@ -115,6 +113,7 @@ async function handleAssistant(req, res) {
     case 'summarizeCall': return summarizeCall(req, res, supabase, userId);
     case 'deleteSession': return deleteSession(req, res, supabase, userId);
     case 'savePushSubscription': return savePushSubscription(req, res, supabase, userId);
+    case 'wake': { await wakeBrain({ budgetMs: 5000 }); return res.status(200).json({ ok: true }); }
     case 'pushKey': return res.status(200).json({ publicKey: readVapid(process.env).publicKey });
     default: return res.status(400).json({ error: 'Unknown or missing action' });
   }
@@ -372,7 +371,7 @@ async function sendImage(req, res, supabase, userId) {
   const { imageBase64, mimeType, caption, sessionId: incomingSessionId, source } = req.body || {};
   if (!imageBase64) return res.status(400).json({ error: 'imageBase64 required' });
   const msgSource = source === 'call' ? 'call' : 'text';
-  if (!hasConfiguredLlm(process.env)) return res.status(500).json({ error: 'Vision not configured (missing LLM API key)' });
+  if (!brainConfigured(process.env)) return res.status(500).json({ error: "Emysa's brain isn't connected on the server." });
 
   let sessionId = incomingSessionId || null;
   if (sessionId) {
@@ -404,34 +403,9 @@ async function sendImage(req, res, supabase, userId) {
 
   const dataUrl = `data:${mimeType || 'image/jpeg'};base64,${imageBase64}`;
   let reply = "Sorry, I couldn't look at that just now.";
-  try {
-    const llmResult = await createChatCompletion({
-      messages: [
-        {
-          role: 'system',
-          content:
-            assistantIdentity() + " You are a warm, observant, natural voice companion. The user just shared a photo with you. Respond to what's actually in it naturally and conversationally, in 1-3 sentences, as if speaking out loud to a close friend.",
-        },
-        {
-          role: 'user',
-          content: [
-            { type: 'text', text: caption?.trim() || "Here's a photo." },
-            { type: 'image_url', image_url: { url: dataUrl } },
-          ],
-        },
-      ],
-      temperature: 0.5,
-      max_tokens: 160,
-    });
-    if (!llmResult.ok) {
-      console.error(`sendImage: vision request rejected (status ${llmResult.status}):`, llmResult.errorText);
-    } else {
-      const rawReply = llmResult.data?.choices?.[0]?.message?.content?.trim();
-      if (rawReply) reply = extractAndStripControlTags(rawReply).cleanText || reply;
-    }
-  } catch (err) {
-    console.error('sendImage: vision request threw:', err);
-  }
+  const seen = await askBrainPhoto({ imageUrl: dataUrl, caption: caption?.trim() || '' });
+  if (seen.ok && seen.reply) reply = seen.reply;
+  else console.error('sendImage: the brain could not look at the photo', { status: seen.status, error: seen.error });
 
   newMessages.push(await insertMessage(supabase, userId, sessionId, 'assistant', reply, null, msgSource));
   return res.status(200).json({ messages: newMessages, sessionId, isNewSession });
@@ -499,6 +473,7 @@ async function sendMessage(req, res, supabase, userId) {
   // (call, retry, note, end-call, no-minutes, error) produced the reply.
   let turnCommit = null;
   let turnCommitted = false;
+  const turnCommitNow = async () => (turnCommit ? turnCommit() : null);
   const respond = async (extra = {}) => {
     if (!turnCommitted && !pending) {
       turnCommitted = true;
@@ -570,8 +545,8 @@ async function sendMessage(req, res, supabase, userId) {
     }
   }
 
-  if (!pending && !hasConfiguredLlm(process.env)) {
-    newMessages.push(await insertMessage(supabase, userId, sessionId, 'assistant', "I'm not fully set up yet — the assistant's API key hasn't been added on the server.", null, msgSource));
+  if (!pending && !brainConfigured(process.env)) {
+    newMessages.push(await insertMessage(supabase, userId, sessionId, 'assistant', "I'm not fully set up yet — Emysa's brain isn't connected on the server.", null, msgSource));
     return await respond();
   }
 
@@ -600,73 +575,48 @@ async function sendMessage(req, res, supabase, userId) {
   }
   const recentHistory = (history || []).reverse();
   const { emotionState, memoryBundle, commitTurn } = turnContext || {};
-  if (commitTurn) turnCommit = () => commitTurn({});
+  if (commitTurn) turnCommit = () => commitTurn({});  // replaced with the brain's mood state once it answers
 
   let chatMessages = null;
   if (!pending) {
   const { data: langProfile } = await supabase.from('profiles').select('language').eq('user_id', userId).maybeSingle();
   const userLanguage = LANGUAGE_NAMES[langProfile?.language] || 'English';
   const contactsList = (contacts || []).map((c) => `- ${c.name}`).join('\n') || '(no contacts saved yet)';
-  const emotionBlock = formatEmotionStateBlock(emotionState);
   const globalAi = await fetchGlobalAi({ model: 'luna', mode: 'app', query: text, supabase });
-  const systemPrompt = buildSystemPrompt({ userLanguage, contactsList, memoryPromptBlock: memoryBundle.promptBlock, emotionBlock, globalAiBlock: globalAi.block, isVoiceCall: msgSource === 'call' });
-
-  chatMessages = [
-    { role: 'system', content: systemPrompt },
-    ...recentHistory.map((h) => ({ role: h.role === 'assistant' ? 'assistant' : 'user', content: h.content })),
-  ];
+  // Everything the brain needs, nothing it decides: the brain (Luna) writes the instructions,
+  // advances the mood and makes the decision. This file only loads context and carries it out.
+  chatMessages = {
+    mode: msgSource === 'call' ? 'chat_voice' : 'chat',
+    history: recentHistory.map((h) => ({ role: h.role === 'assistant' ? 'assistant' : 'user', content: h.content })),
+    language: userLanguage,
+    contactsList,
+    memoryBlock: memoryBundle.promptBlock || '',
+    globalBlock: globalAi.block || '',
+    emotionState: emotionState || null,
+  };
 
   }
 
   let intent;
   if (pending) {
     intent = { ...pending.intent };
-  } else try {
-    const llmResult = await createChatCompletion({
-      messages: chatMessages,
-      temperature: 0.35,
-      max_tokens: 280,
-      response_format: { type: 'json_object' },
-    });
-    if (!llmResult.ok) throw new Error(llmResult.rawErrorText || llmResult.errorText || 'LLM request failed');
-    const rawContent = llmResult.data?.choices?.[0]?.message?.content || '{}';
-    try {
-      intent = JSON.parse(rawContent);
-    } catch {
-      // If the provider returned plain text despite json_object mode, wrap it cleanly
-      const jsonMatch = rawContent.match(/\{[\s\S]*\}/);
-      intent = jsonMatch ? JSON.parse(jsonMatch[0]) : { action: 'reply', reply: rawContent.trim() };
+  } else {
+    // The one brain decides. No local model, no fallback personality: if the brain's host is
+    // asleep we say so plainly and the app retries.
+    const brain = await askBrain(chatMessages);
+    if (!brain.ok) {
+      if (userMsg?.id) {
+        // The turn did not happen: take the message back so the retry is not a duplicate.
+        try { await supabase.from('assistant_messages').delete().eq('id', userMsg.id).eq('user_id', userId); } catch { /* best effort */ }
+        newMessages.length = 0;
+      }
+      console.error('assistant: brain unavailable', { waking: brain.waking, status: brain.status, error: brain.error });
+      turnCommitted = true; // nothing to commit for a turn that did not happen
+      if (brain.waking) return res.status(503).json({ error: BRAIN_WAKING_MESSAGE, code: 'BRAIN_WAKING' });
+      return res.status(502).json({ error: 'Emysa could not think just now. Please try again in a moment.', code: 'BRAIN_FAILED' });
     }
-  } catch (err) {
-    // Strict JSON-mode validators sometimes reject a perfectly good
-    // conversational reply just because the model didn't wrap it in our
-    // schema - but the actual text it tried to say is right there in the
-    // error payload's failed_generation field. Use it instead of throwing
-    // away a working reply and showing a generic failure.
-    let recovered = null;
-    try {
-      const parsed = JSON.parse(err.message);
-      const text = parsed?.error?.failed_generation;
-      // `failed_generation` is meant to hold the model's actual attempted
-      // reply text when it just forgot to wrap it in our JSON schema - but
-      // some provider failures put a validator's own complaint in that same
-      // field instead (schema/pattern-mismatch messages, not anything the
-      // model meant to say to the user). Surfacing those verbatim as if
-      // they were Emysa's reply is worse than the generic fallback below.
-      const looksLikeValidatorError = typeof text === 'string'
-        && /\b(did not match|expected pattern|invalid schema|schema valid|json valid|does not match the|must match)\b/i.test(text);
-      if (text && typeof text === 'string' && !looksLikeValidatorError) recovered = text.trim();
-    } catch {
-      // err.message wasn't JSON (a network error, etc.) - nothing to recover.
-    }
-    if (recovered) {
-      intent = { action: 'reply', reply: recovered };
-    } else {
-      console.error('assistant intent parse failed:', err);
-      const detail = String(err?.message || err).slice(0, 220);
-      newMessages.push(await insertMessage(supabase, userId, sessionId, 'assistant', `Sorry, I couldn't process that right now. (${detail})`, null, msgSource));
-      return await respond();
-    }
+    intent = brain.intent;
+    if (brain.emotionState) turnCommit = () => commitTurn({ emotionState: brain.emotionState });
   }
 
   // The natural reply the model wrote for a call request. It is what the user is told
@@ -947,7 +897,7 @@ async function sendMessage(req, res, supabase, userId) {
       } else {
         // Phase one: say what is about to happen, as written by the model, and let the
         // app deliver it. The call itself is placed by the follow-up request.
-        const spoken = extractAndStripControlTags(llmCallReply || '').cleanText.trim().slice(0, 400);
+        const spoken = String(llmCallReply || '').trim().slice(0, 400);
         const replyText = spoken || `Sure, I'll call ${label} on ${channelName} now.`;
         const token = signPendingCall({
           uid: userId, sessionId, text: text.trim(), source: msgSource, uiChannel, target: target || null, mood,
@@ -1049,11 +999,10 @@ async function sendMessage(req, res, supabase, userId) {
     }
   }
 
-  const rawReplyText = intent.reply || 'Sorry, could you say that again?';
-  const { endCall, cleanText } = shouldEndCall(rawReplyText, text);
-  const { moodTag } = extractAndStripControlTags(rawReplyText);
-  const inlineMood = intent.mood ? { emotion: String(intent.mood) } : moodTag;
-  const finalEmotion = await commitTurn({ moodTag: inlineMood });
+  // The brain already decided the words, whether to hang up, and the mood.
+  const cleanText = intent.reply || 'Sorry, could you say that again?';
+  const endCall = Boolean(intent.endCall);
+  const finalEmotion = (await turnCommitNow()) || {};
   turnCommitted = true; // reply path already committed (with mood); respond() must not repeat it
 
   newMessages.push(await insertMessage(supabase, userId, sessionId, 'assistant', cleanText || 'Sorry, could you say that again?', null, msgSource));

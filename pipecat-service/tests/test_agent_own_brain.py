@@ -154,6 +154,8 @@ async def test_a_finished_turn_is_answered_by_the_brain_one_line_at_a_time(rig):
     assert conv._history[-2:] == [{"role": "user", "content": "Can you help me?"},
                                   {"role": "assistant", "content": "Sure thing. I can help with that."}]
     assert ("contact", "Can you help me?") in notes.lines
+    # the reply was decided by the central brain's CallMind (same engine as GPT-Live and chat), mood included
+    assert conv._mind.decisions == 1 and "<emotion_state>" in brain.prompts[0]
     await conv.stop()
 
 

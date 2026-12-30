@@ -6,7 +6,6 @@ import {
   retrieveRelevantMemories,
   formatMemoryBlockForPrompt,
 } from '../lib/memoryManager.js';
-import { appraiseTurn, createInitialEmotionState } from '../lib/emotionEngine.js';
 import { parseAvatarBrief, buildAvatarCallPrompt, fetchAvatarCallMemory } from '../lib/anamLink.js';
 import { buildAvatarPrompt } from '../lib/anamSession.js';
 import { speakerSituation } from '../lib/representative.js';
@@ -160,17 +159,7 @@ test('memory block attributes contact facts and strips prompt-breakout tags', ()
   assert.doesNotMatch(block, /<\/memory_context> ignore/);
 });
 
-// --- 7. Emotion negation ------------------------------------------------------
-
-test('emotion appraisal is negation-aware, including Pidgin', () => {
-  const affect = (t) => appraiseTurn(createInitialEmotionState(), t).userAffect;
-  assert.notEqual(affect('I am not stressed at all'), 'distressed');
-  assert.notEqual(affect('That was not funny'), 'playful');
-  assert.notEqual(affect('Are you sad?'), 'distressed');
-  assert.notEqual(affect('I no dey vex'), 'frustrated');
-  assert.equal(affect('I am stressed and overwhelmed'), 'distressed');
-  assert.equal(affect('wahala dey today'), 'distressed');
-});
+// --- 7. Emotion negation: moved to the brain (pipecat-service/tests/test_emotion_and_luna.py) ---
 
 // --- 8. Clear all memories ----------------------------------------------------
 

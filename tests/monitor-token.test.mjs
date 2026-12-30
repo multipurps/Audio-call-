@@ -113,7 +113,7 @@ test('warm starts the sleeping call services (relay and assistant), even with no
 });
 
 test('monitor-token reports missing configuration honestly', async () => {
-  const f = await setup({ OPENAI_API_KEY: 'test-only' });
+  const f = await setup({ OPENAI_API_KEY: 'test-only', PUBLIC_ASSISTANT_WS_URL: '' });
   const res = await request(f.handler, 'monitor-token', { callId: 'call-live' });
   assert.equal(res.code, 501);
   assert.match(res.data.error, /not set up/i);

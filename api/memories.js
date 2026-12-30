@@ -65,7 +65,7 @@ export default async function handler(req, res) {
       memories = memories.filter((m) => m.memory_type === typeFilter);
     }
 
-    const emotionState = await loadEmotionalState({ supabase, userId });
+    const emotionState = (await loadEmotionalState({ supabase, userId })) || {};
     // Open threads: commitments/follow-ups already stored in call
     // summaries, surfaced instead of sitting unused. Tolerant of the
     // summary columns being absent.

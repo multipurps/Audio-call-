@@ -19,7 +19,8 @@ export function renderJs() {
 `export const vocalMarkerList = () => [...BRAIN.vocalMarkers.sounds, ...BRAIN.vocalMarkers.tones].map((s) => \`[\${s}]\`).join(', ');\n` +
 `export const companionIdentity = () => \`You are \${BRAIN.name} — \${BRAIN.character}.\`;\n` +
 `export const assistantIdentity = () => \`You are \${BRAIN.name}, \${BRAIN.assistantRole}.\`;\n` +
-`export const boundaryLines = () => Object.values(BRAIN.boundaries);\n`;
+`export const boundaryLines = () => Object.values(BRAIN.boundaries);\n` +
+`export const OBJECTIVE_BOUNDARY_RULES = BRAIN.objectiveBoundary;\n`;
 }
 
 export function renderPy() {
@@ -30,7 +31,9 @@ export function renderPy() {
 `def stock_acknowledgements() -> str:\n    return _q(BRAIN["stockAcknowledgements"])\n\n\n` +
 `STOCK_ACKNOWLEDGEMENTS = tuple(BRAIN["stockAcknowledgements"])\n\n\n` +
 `def assistant_identity() -> str:\n    return f"You are {BRAIN['name']}, {BRAIN['assistantRole']}."\n\n\n` +
-`def boundary_lines() -> list[str]:\n    return list(BRAIN["boundaries"].values())\n`;
+`def boundary_lines() -> list[str]:\n    return list(BRAIN["boundaries"].values())\n\n\n` +
+`def vocal_marker_list() -> str:\n    v = BRAIN["vocalMarkers"]\n    return ", ".join("[" + s + "]" for s in [*v["sounds"], *v["tones"]])\n\n\n` +
+`def companion_identity() -> str:\n    return f"You are {BRAIN['name']} — {BRAIN['character']}."\n\n\nOBJECTIVE_BOUNDARY_RULES = BRAIN["objectiveBoundary"]\n`;
 }
 
 const targets = [

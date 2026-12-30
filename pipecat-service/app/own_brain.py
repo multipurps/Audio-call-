@@ -112,6 +112,21 @@ class LlmBrain:
             extra=llm_reasoning_extra(model, settings.llm_reasoning_effort),
         )
 
+    async def complete(
+        self, system_prompt: str, history: list[dict[str, str]], *, json_mode: bool = False,
+        max_tokens: int = 280, temperature: float | None = None,
+    ) -> str:
+        """One whole (non-streamed) reply: the same model, key and reasoning settings as a call."""
+        messages = [{"role": "system", "content": system_prompt}, *history[-self._max_history :]]
+        kwargs: dict[str, Any] = {**self._extra, "max_completion_tokens": max_tokens}
+        if json_mode:
+            kwargs["response_format"] = {"type": "json_object"}
+        if temperature is not None and not self._extra:  # reasoning models reject a temperature
+            kwargs["temperature"] = temperature
+        resp = await self._client.chat.completions.create(model=self.model, messages=messages, **kwargs)
+        choices = getattr(resp, "choices", None) or []
+        return (choices[0].message.content or "") if choices else ""
+
     async def stream_sentences(self, system_prompt: str, history: list[dict[str, str]]) -> AsyncIterator[str]:
         messages = [{"role": "system", "content": system_prompt}, *history[-self._max_history :]]
         stream = await self._client.chat.completions.create(

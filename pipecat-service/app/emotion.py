@@ -375,3 +375,68 @@ def should_end_call(raw_assistant_reply: str, user_utterance: str = "") -> tuple
         return True, clean_text
 
     return False, clean_text
+
+
+# ---- storage shape --------------------------------------------------------------------------
+# The emotional state is stored as JSON (user_emotional_states.state_json). This engine is the only
+# thing that reads, advances and writes its meaning; the web app only stores and returns the blob.
+
+def _iso_to_ts(value: object, default: float) -> float:
+    from datetime import datetime
+
+    if isinstance(value, (int, float)):
+        return float(value) / 1000.0 if value > 1e11 else float(value)
+    if isinstance(value, str) and value:
+        try:
+            return datetime.fromisoformat(value.replace("Z", "+00:00")).timestamp()
+        except ValueError:
+            return default
+    return default
+
+
+def _ts_to_iso(ts: float) -> str:
+    from datetime import datetime, timezone
+
+    return datetime.fromtimestamp(ts, tz=timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+def emotion_state_from_json(data: dict | None, *, now_ts: float | None = None) -> EmotionState:
+    """The state in its stored JSON shape, or a fresh one when there is none."""
+    now = now_ts if now_ts is not None else time.time()
+    if not isinstance(data, dict) or not data:
+        return EmotionState(updated_at=now)
+    base = EmotionState(updated_at=now)
+    ocean = {**DEFAULT_OCEAN, **{k: float(v) for k, v in (data.get("ocean") or {}).items() if isinstance(v, (int, float))}}
+    dims = {**compute_baseline(ocean), **{k: float(v) for k, v in (data.get("dimensions") or {}).items() if isinstance(v, (int, float))}}
+    rumination = []
+    for r in data.get("rumination") or []:
+        if not isinstance(r, dict) or not r.get("topic"):
+            continue
+        rumination.append(RuminationItem(
+            topic=str(r["topic"]), emotion=str(r.get("emotion") or "empathetic"),
+            intensity=float(r.get("intensity") or 0.5), stage=int(r.get("stage") or 0),
+            max_stages=int(r.get("maxStages") or 3), created_at=_iso_to_ts(r.get("timestamp"), now),
+        ))
+    return EmotionState(
+        ocean=ocean, dimensions=dims,
+        primary_emotion=str(data.get("primaryEmotion") or base.primary_emotion),
+        secondary_emotion=str(data.get("secondaryEmotion") or base.secondary_emotion),
+        intensity=float(data.get("intensity") if isinstance(data.get("intensity"), (int, float)) else base.intensity),
+        user_affect=str(data.get("userAffect") or "neutral"),
+        rumination=rumination, turn_count=int(data.get("turnCount") or 0),
+        updated_at=_iso_to_ts(data.get("updatedAt"), now),
+    )
+
+
+def emotion_state_to_json(state: EmotionState) -> dict:
+    return {
+        "ocean": dict(state.ocean), "dimensions": dict(state.dimensions),
+        "primaryEmotion": state.primary_emotion, "secondaryEmotion": state.secondary_emotion,
+        "intensity": state.intensity, "userAffect": state.user_affect,
+        "rumination": [
+            {"topic": r.topic, "emotion": r.emotion, "intensity": r.intensity, "stage": r.stage,
+             "maxStages": r.max_stages, "timestamp": _ts_to_iso(r.created_at)}
+            for r in state.rumination
+        ],
+        "turnCount": state.turn_count, "updatedAt": _ts_to_iso(state.updated_at),
+    }

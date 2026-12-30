@@ -82,11 +82,42 @@ export function database(seed = {}, { funded = true } = {}) {
   } };
 }
 
+// Chat now asks the one central brain (pipecat-service /brain/turn) instead of calling a model itself.
+// Tests describe "what Luna answers" with their usual OpenAI-style fetcher; this stand-in brain turns a
+// /brain/turn request into that same request, so those tests keep exercising the web app's own logic.
+// The real brain (prompt, mood, hang-up decision) is covered by pipecat-service/tests/test_central_brain.py.
+export function standInBrain(fetcher) {
+  return async (url, init = {}) => {
+    if (!String(url).startsWith('https://brain.test')) return fetcher(url, init); // tests that bring their own brain
+    if (!String(url).endsWith('/brain/turn')) return { ok: true, status: 200, json: async () => ({}), text: async () => '{}' };
+    const body = JSON.parse(init.body || '{}');
+    const messages = body.mode === 'photo'
+      ? [{ role: 'system', content: 'photo' }, { role: 'user', content: [{ type: 'text', text: body.caption || '' }, { type: 'image_url', image_url: { url: body.imageUrl } }] }]
+      : [{ role: 'system', content: `BRAIN(${body.mode}) ${body.language}\n${body.memoryBlock || ''}\n${body.contactsList || ''}` }, ...(body.history || [])];
+    const r = await fetcher('https://api.openai.com/v1/chat/completions', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ model: 'gpt-6-luna', messages, ...(body.mode === 'photo' ? {} : { response_format: { type: 'json_object' } }) }) });
+    if (!r.ok) return r;
+    const data = await r.json();
+    const content = data?.choices?.[0]?.message?.content ?? '';
+    const json = (o, status = 200) => ({ ok: status < 400, status, json: async () => o, clone() { return this; }, text: async () => JSON.stringify(o) });
+    if (body.mode === 'photo') return json({ reply: content });
+    let intent;
+    try { intent = JSON.parse(content); } catch { const m = String(content).match(/\{[\s\S]*\}/); try { intent = JSON.parse(m[0]); } catch { intent = { action: 'reply', reply: content }; } }
+    const last = [...(body.history || [])].reverse().find((h) => h.role === 'user')?.content || '';
+    const reply = String(intent.reply || '');
+    const endCall = /\[\[END_CALL\]\]/.test(reply) && !/\?\s*$/.test(last);
+    intent.reply = reply.replace(/\[\[[A-Z_]+(?::[^\]]*)?\]\]/g, '').trim();
+    intent.endCall = endCall;
+    return json({ intent, emotionState: { primaryEmotion: 'neutral', secondaryEmotion: 'calm', intensity: 0.3, userAffect: 'neutral' }, model: 'gpt-6-luna', ms: 1 });
+  };
+}
+
 export async function loadApi(file, db, fetcher, extraEnv = {}) {
+  fetcher = standInBrain(fetcher);
   const context = vm.createContext({ console, URLSearchParams, Buffer, Date, Map, Set, AbortSignal,
     FormData, Blob, setTimeout, clearTimeout,
     fetch: fetcher, process: { env: { WHATSAPP_MAINTENANCE: 'off', OPENAI_API_KEY: 'test-only', SIGNALWIRE_SPACE: 'test.signalwire.com', SIGNALWIRE_PROJECT_ID: 'test-project',
-      SIGNALWIRE_API_TOKEN: 'test-only', PUBLIC_APP_URL: 'https://example.test', SUPABASE_SERVICE_ROLE_KEY: 'test-service-role-key', ...extraEnv } },
+      SIGNALWIRE_API_TOKEN: 'test-only', PUBLIC_APP_URL: 'https://example.test', PUBLIC_ASSISTANT_WS_URL: 'wss://brain.test/stream', ASSISTANT_BRIDGE_SECRET: 'b'.repeat(32), SUPABASE_SERVICE_ROLE_KEY: 'test-service-role-key', ...extraEnv } },
   });
   const cache = new Map();
   const builtins = new Map();

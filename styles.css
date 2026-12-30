@@ -1638,7 +1638,7 @@ body.glassNavOn #tabBar{visibility:hidden; pointer-events:none;}
 @media (prefers-reduced-motion: reduce){ .gtIcon.on svg{animation:none !important;} }
 
 /* ---------- real liquid-glass controls (glasskit.js) ---------- */
-.toggleSwitch[data-lgk],#callAnsweringSaveBtn[data-lgk],#memoryAddBtn[data-lgk],#addTimeBuy[data-lgk],#premiumBuy[data-lgk]{display:none !important;}
+.toggleSwitch[data-lgk],#callAnsweringSaveBtn[data-lgk],#memoryAddBtn[data-lgk],#premiumBuy[data-lgk]{display:none !important;}
 .lgSw{flex:none; display:inline-flex; align-items:center;}
 .lgAct{margin-bottom:10px; display:flex; justify-content:center;}
 .lgAct > *{width:100%;}
@@ -1664,7 +1664,9 @@ body.glassNavOn #tabBar{visibility:hidden; pointer-events:none;}
 #glassTabHost .gtIcon{color:#0a84ff;}
 #glassTabHost .gtIcon svg{color:#0a84ff;}
 
-/* Purchase credit button: green */
+/* Purchase credit button: solid green, no glass layer (it left a dark patch under the pill) */
+.addTimeBuy{background:#30d158 !important; color:#0a0a0a !important; font-weight:600; border:0; box-shadow:inset 0 1px 0 rgba(255,255,255,.45), 0 6px 18px rgba(48,209,88,.28); -webkit-backdrop-filter:none; backdrop-filter:none;}
+.addTimeBuy:disabled{opacity:.5;}
 
 
 /* glisse components (glissekit.js): the app's own controls stay in the page as hidden state holders */

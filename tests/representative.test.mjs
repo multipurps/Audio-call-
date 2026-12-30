@@ -64,7 +64,7 @@ test('Python and Node carry the same identity sentences', () => {
 });
 
 test('both Twilio relays use the shared rules; only the callback kind keeps the assistant', () => {
-  for (const file of ['server/relay.js', 'server/patter-relay.js']) {
+  for (const file of ['server/relay.js']) {
     const src = read(file);
     assert.match(src, /from '\.\.\/lib\/representative\.js'/, file);
     assert.match(src, /representativeRules\(\)/, file);

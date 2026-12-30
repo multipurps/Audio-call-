@@ -27,7 +27,7 @@ from app.call_wrapup import is_hard_cue
 from app.emotion import should_end_call
 from app.inworld_realtime import InworldRealtimeClient, build_inworld_session
 from app.monitor import DIRECTION_CALLER, DIRECTION_EMYSA, get_hub
-from app.own_brain import HANGUP_RULES as BRAIN_HANGUP_RULES
+from app.brain import CallMind
 
 logger = logging.getLogger("emysa.agent")
 
@@ -160,6 +160,7 @@ class AgentConversation:
         # Our own model writes the replies when one is given (Inworld only hears, takes turns and speaks).
         self._brain = brain
         self._prompt = prompt
+        self._mind = CallMind(brain, prompt) if brain is not None else None  # Luna's side of this call
         # Hanging up: the call conversation passes this in; it ends the call once the goodbye has played.
         self._on_end_call = on_end_call
         self._hangup_requested = False
@@ -482,21 +483,19 @@ class AgentConversation:
 
     def _brain_prompt(self, cues: list[str]) -> str:
         """The instructions Luna gets: the app's, how to hang up, and any time-budget cue for this reply."""
-        parts = [self._prompt, BRAIN_HANGUP_RULES, *cues]
-        return "\n\n".join(parts)
+        return self._mind.compose(cues)
 
     async def _run_turn(self) -> None:
         started = time.monotonic()
         queue: asyncio.Queue[str | None] = asyncio.Queue()
         spoken: list[str] = []
         cues, self._cues = self._cues, []
-        prompt = self._brain_prompt(cues)
         end_requested = False
 
         async def produce() -> None:
             try:
                 first = True
-                async for sentence in self._brain.stream_sentences(prompt, list(self._history)):
+                async for sentence in self._mind.stream_sentences(cues, list(self._history), self._last_user_text):
                     if first:
                         first = False
                         logger.info("agent brain first_sentence_ms=%d session=%s", int((time.monotonic() - started) * 1000), self._session_id)

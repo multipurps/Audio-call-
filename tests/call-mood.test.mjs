@@ -191,7 +191,7 @@ test('classic Twilio relays get the mood and the literal argue stance', () => {
   const argue = moodPromptLines('angry_argue').join('\n');
   assert.match(argue, /Never agree with them/);
   assert.match(argue, /No "you're right"/);
-  for (const f of ['server/relay.js', 'server/patter-relay.js']) {
+  for (const f of ['server/relay.js']) {
     const src = read(f);
     assert.match(src, /moodPromptLines/, f);
     assert.match(src, /call\.mood/, f);

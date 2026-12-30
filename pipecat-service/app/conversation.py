@@ -1408,9 +1408,12 @@ class CallConversation(_BaseConversation):
             await self._launch_pipeline()
             if self._context is None or self._task is None:
                 return
-            self._context.add_message(
-                {"role": "developer", "content": opening_cue(self._settings.greeting, app_call=self.is_app_call)}
-            )
+            cue = opening_cue(self._settings.greeting, app_call=self.is_app_call)
+            if getattr(self._llm, "_emysa_mind", None) is not None:
+                from app.live_brain import VOICE_OPENING_CUE
+
+                cue = VOICE_OPENING_CUE  # the central brain writes the opening; the voice only delivers it
+            self._context.add_message({"role": "developer", "content": cue})
             await self._task.queue_frame(LLMRunFrame())
             clog("INFO", self._session_id, "live model opening the call")
             if self._live_llm_override is None:  # tests inject their own service
