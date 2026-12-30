@@ -64,8 +64,6 @@
     // [button id, status id, pending, success, sweep wave]
     ['callAnsweringSaveBtn', 'callAnsweringSaveStatus', 'Saving', 'Saved', null],
     ['memoryAddBtn', 'memoryAddStatus', 'Saving', 'Saved', null],
-    ['addTimeBuy', 'addTimeStatus', 'Opening checkout', 'Ready', { from: 'center', colors: GREEN, change: () => {} }],
-    ['premiumBuy', 'premiumStatus', 'Opening checkout', 'Ready', { from: 'center', colors: GREEN, change: () => {} }],
   ];
   const settle = (btn, statusId) => new Promise((resolve, reject) => {
     const t0 = Date.now(); const status = $(statusId);
@@ -96,7 +94,7 @@
   // ---- cards and buttons: their GlassLayer (clear = frosted glass, tinted = takes the element's own colour) ----
   part('glass', () => {
     const RULES = [
-            ['.pgRow, .dashAvatar, .addTimeUpgrade', 'tinted'],
+            ['.pgRow, .dashAvatar', 'tinted'],
       ['.stBtn, .callDetailDone, .dialogHeader button[data-dismiss], .callCardBtn, .pgBtn, .dashAddBtn, .dashIconBtn', 'tinted'],
     ];
     const SEL = RULES.map((r) => r[0]).join(',');
