@@ -78,7 +78,7 @@
   });
   ACTIONS.forEach(([id, statusId, pending, success, sweep]) => part('action ' + id, () => {
     const orig = $(id); if (!orig) return;
-    const host = document.createElement('div'); host.className = 'lgAct';
+    const host = document.createElement('div'); host.className = 'lgAct lgAct-' + id;
     host.addEventListener('click', (e) => e.stopPropagation());
     orig.after(host);
     const labelOf = () => (orig.textContent || '').trim() || 'Save';

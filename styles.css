@@ -1642,6 +1642,8 @@ body.glassNavOn #tabBar{visibility:hidden; pointer-events:none;}
 .lgSw{flex:none; display:inline-flex; align-items:center;}
 .lgAct{margin-bottom:10px; display:flex; justify-content:center;}
 .lgAct > *{width:100%;}
+.lgAct-addTimeBuy > *{width:auto; max-width:100%;}
+.lgAct-addTimeBuy canvas{clip-path:inset(0 0 2px 0);}
 #glassTabHost{max-width:calc(100% - 28px);}
 #glassTabHost > div{display:flex;}
 /* blue glass: Start call buttons and the Playground card (tinted glass takes the element's own colour) */
