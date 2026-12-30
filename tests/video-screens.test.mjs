@@ -68,7 +68,10 @@ test('listen-in never claims "Listening in" while the phone is holding the sound
 });
 
 test('every call starts listen-in by itself from an audio context unlocked by the first tap', () => {
-  assert.match(app, /function unlockAppAudio\(\)/);
+  assert.match(app, /function unlockAppAudio\(type = 'ambient'\)/);
+  // Opening or tapping around the app must mix with the person's music; only a call they want to hear takes the speaker.
+  assert.match(app, /document\.addEventListener\(ev, \(\) => unlockAppAudio\(\), \{ capture: true/);
+  assert.match(app, /unlockAppAudio\('playback'\); \/\/ a call the person wants to hear/);
   assert.match(app, /\['touchend', 'click', 'keydown'\]\.forEach/);
   assert.match(app, /autoListenIn\(callId\);/);
   assert.match(app, /armCallMonitor\(callId, appAudioCtx\)/);

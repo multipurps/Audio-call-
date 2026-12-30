@@ -3192,21 +3192,26 @@ let callMonitor = null;
 // audio start from a tap; a call screen opens later, after network waits, so it cannot unlock audio itself.
 // Listen-in therefore starts by itself on every call, using this already-unlocked context.
 let appAudioCtx = null;
-function unlockAppAudio() {
+// `type` is the iOS audio-session category. 'ambient' (the default) mixes with whatever the person is already playing,
+// so merely opening or tapping around Emysa never stops their music. A call that has to be heard asks for 'playback'
+// (it ignores the silent switch and, rightly, takes over the speaker). The category is only chosen when the shared
+// context is first created or a call asks for it, never on every tap, so a tap during a live call cannot change it.
+function unlockAppAudio(type = 'ambient') {
   try {
-    if (navigator.audioSession) navigator.audioSession.type = 'playback'; // iOS: ignore the silent switch
+    const first = !appAudioCtx || appAudioCtx.state === 'closed';
+    if (navigator.audioSession && (first || type !== 'ambient')) navigator.audioSession.type = type;
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return;
-    if (!appAudioCtx || appAudioCtx.state === 'closed') appAudioCtx = new AC();
+    if (first) appAudioCtx = new AC();
     if (appAudioCtx.state !== 'running') appAudioCtx.resume().catch(() => {}); // 'suspended' and iOS 'interrupted'
   } catch (_) { /* no audio on this device */ }
 }
-['touchend', 'click', 'keydown'].forEach((ev) => document.addEventListener(ev, unlockAppAudio, { capture: true, passive: true }));
+['touchend', 'click', 'keydown'].forEach((ev) => document.addEventListener(ev, () => unlockAppAudio(), { capture: true, passive: true }));
 // The shared context outlives the monitor; every other context is closed with it.
 function closeMonitorCtx(ctx) { if (ctx && ctx !== appAudioCtx) { try { ctx.close(); } catch (_) {} } }
 function autoListenIn(callId) {
   if (callMonitor || callMonitorArmed) return;
-  unlockAppAudio();
+  unlockAppAudio('playback'); // a call the person wants to hear: this one may take the speaker
   if (appAudioCtx && appAudioCtx.state !== 'closed') armCallMonitor(callId, appAudioCtx);
 }
 
@@ -3311,7 +3316,7 @@ async function toggleCallMonitor() {
   }
   let ctx = null;
   try {
-    unlockAppAudio();
+    unlockAppAudio('playback');
     ctx = (appAudioCtx && appAudioCtx.state !== 'closed') ? appAudioCtx : new AudioCtx();
     const resume = ctx.resume?.();
     if (resume?.catch) resume.catch(() => {});
