@@ -19,3 +19,10 @@ test('an env var pointing at Sol never reaches the endpoint list', () => {
   assert.ok(eps.length > 0);
   for (const ep of eps) assert.equal(isBlockedModel(ep.model), false);
 });
+
+test('Astra models are blocked too (too costly for the key)', async () => {
+  const { isBlockedModel, allowedModel } = await import('../lib/modelGuard.js');
+  assert.equal(isBlockedModel('gpt-6-astra'), true);
+  assert.equal(allowedModel('gpt-6-astra', 'gpt-6-luna'), 'gpt-6-luna');
+  assert.equal(isBlockedModel('gpt-6-luna'), false);
+});

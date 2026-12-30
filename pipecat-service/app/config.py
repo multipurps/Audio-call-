@@ -63,7 +63,7 @@ CALL_ENGINES = ("auto", "live")
 DEFAULT_CALL_ENGINE = "auto"
 DEFAULT_LIVE_MODEL = "gpt-live-1"
 
-_BLOCKED_MODEL = re.compile(r"(^|[^a-z0-9])sol($|[^a-z0-9])")
+_BLOCKED_MODEL = re.compile(r"(^|[^a-z0-9])(sol|astra)($|[^a-z0-9])")
 
 
 def is_blocked_model(name: str | None) -> bool:
