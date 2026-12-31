@@ -402,7 +402,7 @@ def build_live_service(
     sid = session_id or (state.session_id if state is not None else "-")
     mind = None
     brain_llm = None
-    if getattr(settings, "live_brain", "luna") != "self":
+    if getattr(settings, "live_brain", "self") == "luna":
         from app.own_brain import LlmBrain
 
         brain_llm = LlmBrain.from_settings(settings)

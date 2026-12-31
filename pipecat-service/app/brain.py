@@ -4,8 +4,9 @@ Every conversational decision Emysa makes is made here, by Luna: what to say, wh
 feels. Chat, the avatar, phone / WhatsApp / Telegram / Signal calls and in-app calls all send their
 input and context to this module. The voice providers are not brains:
 
-  * GPT-Live hears, transcribes and speaks. It hands every reply to Luna (the delegation backend in
-    live_brain.py) and voices what Luna returns.
+  * GPT-Live hears, transcribes and speaks. By default it answers by itself with these same instructions
+    (no extra hop, no added delay). With ASSISTANT_LIVE_BRAIN=luna it hands every reply to Luna (the
+    delegation backend in live_brain.py) and voices what Luna returns.
   * Inworld hears, takes turns and speaks in a cloned voice. Luna writes each reply and Inworld says
     it verbatim (agent_conversation.py).
   * Chat posts to /brain/turn (main.py) and gets the decision back.

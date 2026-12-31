@@ -232,9 +232,10 @@ class Settings:
     #: transcription request per utterance (False, the previous behaviour).
     stt_streaming: bool = True
     live_model: str = DEFAULT_LIVE_MODEL
-    #: Who decides what Emysa says on a GPT-Live call. "luna" (default): GPT-Live only voices what the
-    #: central brain (Luna) writes. "self": EMERGENCY ROLLBACK ONLY, GPT-Live thinks for itself again.
-    live_brain: str = "luna"
+    #: Who decides what Emysa says on a GPT-Live call. "self" (default): GPT-Live answers by itself with
+    #: Emysa's instructions, so there is no extra hop and no added delay. "luna": opt in to GPT-Live only
+    #: voicing what the central brain writes (adds about a model round trip to every reply).
+    live_brain: str = "self"
     #: Track the caller's interaction state during GPT-Live calls and steer the
     #: model with private behaviour notes (CALLER_STATE_ENABLED, default on).
     caller_state_enabled: bool = True
@@ -525,7 +526,7 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
         call_engine=(_env(env, "ASSISTANT_CALL_ENGINE") or DEFAULT_CALL_ENGINE).strip().lower(),
         stt_streaming=(_env(env, "ASSISTANT_STT_STREAMING") or "1").strip().lower() not in ("0", "false", "off", "no"),
         live_model=allowed_model(_env(env, "ASSISTANT_LIVE_MODEL", DEFAULT_LIVE_MODEL), DEFAULT_LIVE_MODEL),
-        live_brain="self" if (_env(env, "ASSISTANT_LIVE_BRAIN", "luna") or "").strip().lower() == "self" else "luna",
+        live_brain="luna" if (_env(env, "ASSISTANT_LIVE_BRAIN", "self") or "").strip().lower() == "luna" else "self",
         caller_state_enabled=_env_bool(env, "CALLER_STATE_ENABLED", True),
         live_voice=(_env(env, "ASSISTANT_LIVE_VOICE", DEFAULT_LIVE_VOICE) or DEFAULT_LIVE_VOICE).strip().lower(),
         live_base_url=_env(env, "ASSISTANT_LIVE_BASE_URL", DEFAULT_LIVE_BASE_URL) or DEFAULT_LIVE_BASE_URL,

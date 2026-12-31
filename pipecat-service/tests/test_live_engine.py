@@ -147,9 +147,8 @@ async def fake():
     await f.stop()
 
 
-#: The emergency rollback (GPT-Live reasons for itself). These tests cover that legacy path; the default
-#: (central brain) is covered in tests/test_central_brain.py.
-ENV_ROLLBACK = {"ASSISTANT_LIVE_BRAIN": "self"}
+#: GPT-Live reasons for itself (the default: no added delay). The opt-in central-brain mode is covered below.
+ENV_ROLLBACK = {}  # GPT-Live deciding for itself is now the default
 
 
 def make_live_conversation(fake: FakeLive, monkeypatch, *, env_extra=None, voice_clone=False, on_ended=None):
@@ -520,7 +519,7 @@ async def test_the_kill_switches_leave_the_credit_and_global_cap(fake, monkeypat
 # ---- the central brain (default): GPT-Live only voices what Luna writes ---------------------------
 
 @pytest.mark.asyncio
-async def test_default_gpt_live_call_hands_every_reply_to_luna_and_voices_it(fake, monkeypatch):
+async def test_opt_in_gpt_live_call_hands_every_reply_to_luna_and_voices_it(fake, monkeypatch):
     import app.own_brain as ob
 
     asked: list[tuple[str, str]] = []
@@ -533,7 +532,7 @@ async def test_default_gpt_live_call_hands_every_reply_to_luna_and_voices_it(fak
             yield "Thursday works for me."
 
     monkeypatch.setattr(ob.LlmBrain, "from_settings", classmethod(lambda cls, s: Luna()))
-    conv, out, ctl, transcript, ctx = make_live_conversation(fake, monkeypatch)
+    conv, out, ctl, transcript, ctx = make_live_conversation(fake, monkeypatch, env_extra={"ASSISTANT_LIVE_BRAIN": "luna"})
     await conv.start()
     try:
         await conv.note_call_active("relay-signal")

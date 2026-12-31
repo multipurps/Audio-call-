@@ -155,7 +155,7 @@ def test_parse_transcript_request_merges_speakers():
 # ---- the real Pipecat Live service, with only OpenAI faked --------------------------------------
 
 @pytest.mark.asyncio
-async def test_gpt_live_session_delegates_to_our_mind_by_default_and_rolls_back_by_env(monkeypatch):
+async def test_gpt_live_is_independent_by_default_and_delegates_to_our_mind_only_when_opted_in(monkeypatch):
     from app.config import load_settings
     from app.live import build_live_service
     import app.own_brain as ob
@@ -163,14 +163,14 @@ async def test_gpt_live_session_delegates_to_our_mind_by_default_and_rolls_back_
     monkeypatch.setattr(ob.LlmBrain, "from_settings", classmethod(lambda cls, s: FakeLuna()))
     env = {"ASSISTANT_BRIDGE_SECRET": "x" * 32, "OPENAI_API_KEY": "sk-test-key-value-123456"}
     from app.live import build_live_system_prompt
-    settings = load_settings(env)
+    settings = load_settings({**env, "ASSISTANT_LIVE_BRAIN": "luna"})
     prompt = build_live_system_prompt(settings)
     llm = build_live_service(settings, system_instruction=prompt, on_end_call=lambda: None)
-    assert llm._emysa_mind is not None, "the central brain is the default"
+    assert llm._emysa_mind is not None, "opt-in central-brain mode"
     assert llm._emysa_instructions == VOICE_ONLY_INSTRUCTIONS
     assert type(llm._delegation).__name__ == "ClientDelegation"
 
-    rollback = load_settings({**env, "ASSISTANT_LIVE_BRAIN": "self"})
+    rollback = load_settings(env)  # the default: GPT-Live answers by itself, no added delay
     llm2 = build_live_service(rollback, system_instruction=prompt, on_end_call=lambda: None)
     assert llm2._emysa_mind is None
     assert type(llm2._delegation).__name__ == "ResponsesDelegation"
