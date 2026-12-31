@@ -48,8 +48,9 @@ test('top-right of Home is Notifications (not Profile) and opens its sheet', () 
 
 test('Home is a static hero + services + standalone Recent row (no card box, no welcome text)', () => {
   assert.ok(css.includes('#screen-home{overflow:hidden'));
-  const recent = home.slice(home.indexOf('aria-label="Recent"'), home.indexOf('dashBalanceWrap'));
-  assert.ok(recent.includes('id="dashPeopleRow"') && !recent.includes('dashCard'), 'people first, credits demoted below');
+  const start = home.indexOf('aria-label="Recent"');
+  const recent = home.slice(start, home.indexOf('</section>', start));
+  assert.ok(recent.includes('id="dashPeopleRow"') && !recent.includes('dashCard'), 'the Recent row is a standalone people row, not inside a card');
   assert.ok(!/Welcome/i.test(home));
 });
 

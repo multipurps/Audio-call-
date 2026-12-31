@@ -64,7 +64,7 @@
     // [button id, status id, pending, success, sweep wave]
     ['callAnsweringSaveBtn', 'callAnsweringSaveStatus', 'Saving', 'Saved', null],
     ['memoryAddBtn', 'memoryAddStatus', 'Saving', 'Saved', null],
-    // The credits Purchase button is plain solid green (styles.css): the glass layer drew a dark patch under it.
+    ['addTimeBuy', 'addTimeStatus', 'Opening checkout', 'Ready', { from: 'center', colors: GREEN, change: () => {} }],
     ['premiumBuy', 'premiumStatus', 'Opening checkout', 'Ready', { from: 'center', colors: GREEN, change: () => {} }],
   ];
   const settle = (btn, statusId) => new Promise((resolve, reject) => {
