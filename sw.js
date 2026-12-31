@@ -2,7 +2,7 @@
 // App code and pages are network-first: whenever there is a connection the newest build is used (and saved), so
 // updates always arrive. The saved copy is only used when the network is down or very slow. API and database calls
 // and version.json are never cached here; saved data lives in the app itself (see app.js, "local copy").
-const SHELL_CACHE = 'emysa-shell-v1';
+const SHELL_CACHE = 'emysa-shell-v2';
 const SHELL_PRECACHE = ['/index.html', '/app.js', '/styles.css', '/manifest.json', '/icon-192.png'];
 const SHELL_SLOW_MS = 4000; // after this long with no answer, use the saved copy while the network keeps trying
 
